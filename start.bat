@@ -6,7 +6,7 @@ if not exist venv (
   exit /b 1
 )
 call venv\Scripts\activate.bat
-echo Starting EditOS backend at http://localhost:8000
+echo Starting Editora backend at http://localhost:8000
 echo Leave this window open. Press Ctrl+C here to stop it.
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 pause

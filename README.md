@@ -1,4 +1,4 @@
-# EditOS
+# Editora
 
 **One repo, both halves of the project:**
 - `/frontend/index.html` — the UI, deployed to Vercel: https://editos-emmasif789-9445s-projects.vercel.app

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from . import ffmpeg_utils, whisper_utils, vision_utils, gemini_utils
 
-app = FastAPI(title="EditOS Backend")
+app = FastAPI(title="Editora Backend")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")

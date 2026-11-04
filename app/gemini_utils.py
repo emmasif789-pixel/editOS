@@ -11,7 +11,7 @@ async def generate_plan_reasoning(intent: str, facts: dict) -> str:
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not set on this server")
 
-    prompt = f"""You are EditOS, an AI video editor. Explain the edit plan for a "{intent}" video in 4-6 short bullet points, in plain confident language. Base every claim ONLY on these measured facts, do not invent numbers:
+    prompt = f"""You are Editora, an AI video editor. Explain the edit plan for a "{intent}" video in 4-6 short bullet points, in plain confident language. Base every claim ONLY on these measured facts, do not invent numbers:
 
 {json.dumps(facts, indent=2)}
 
