@@ -121,6 +121,9 @@ html[data-theme="light"] .theme-toggle .i-moon{ opacity:0; transform:rotate(40de
 .stage-track .seg{ width:22px; height:2px; border-radius:1px; background:var(--surface-3); transition:background .5s var(--ease), width .5s var(--ease); }
 .stage-track .seg.done{ background:var(--signal); }
 .stage-track .seg.active{ background:var(--bone); width:32px; }
+.stage-track.nav .seg{ cursor:pointer; height:4px; }
+.stage-track.nav .seg:hover{ background:var(--signal); }
+.preview-banner{ margin:0 auto 18px; max-width:1100px; padding:10px 16px; border:1px dashed var(--signal); border-radius:10px; font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--signal-ink); letter-spacing:.04em; text-align:center; }
 
 .stage-label{ font-size:11px; color:var(--fog); font-family:'IBM Plex Mono',monospace; text-transform:uppercase; letter-spacing:.09em; }
 
@@ -440,6 +443,7 @@ const STAGES = ['landing','upload','analyzing','plan','rendering','result'];
 const STAGE_LABELS = {landing:'Start', upload:'Upload', analyzing:'Analysis', plan:'Edit plan', rendering:'Rendering', result:'Result'};
 
 const state = {
+  preview:false, // sample-preview mode: lets you click through pages with no footage
   stage:'landing',
   rawFiles:[], // {file,url,name,duration,silences,peak,keepSegments,gain}
   refFile:null,
@@ -771,7 +775,20 @@ async function exportEditedVideos(fileEntries, onProgress){
   return { url: URL.createObjectURL(finalBlob), blob: finalBlob };
 }
 
+function ensurePreviewData(){
+  // SAMPLE DATA ONLY — placeholder values so every page can render without footage
+  if(state.rawFiles.length===0){
+    state.intent = state.intent || 'youtube';
+    state.totalDuration = 60; state.newDuration = 60;
+    state.totalSilenceGaps = 0; state.totalSilenceTime = 0;
+    state.finalVideoUrl = '';
+  }
+  if(!state.styleDNA) state.styleDNA = buildStyleDNA();
+  buildPlan();
+  buildLedger();
+}
 function setStage(s){
+  if(state.preview && (s==='plan' || s==='result' || s==='rendering' || s==='analyzing')) ensurePreviewData();
   state.stage = s;
   renderTopbar();
   render();
@@ -781,8 +798,9 @@ function renderTopbar(){
   document.getElementById('stageLabel').textContent = STAGE_LABELS[state.stage].toUpperCase();
   document.getElementById('stageTrack').innerHTML = STAGES.map((s,i)=>{
     let cls='seg'; if(i<idx) cls+=' done'; if(i===idx) cls+=' active';
-    return `<div class="${cls}"></div>`;
+    return `<div class="${cls}" data-stage="${s}" title="${STAGE_LABELS[s]}"></div>`;
   }).join('');
+  document.getElementById('stageTrack').classList.toggle('nav', !!state.preview);
   const badge = document.getElementById('backendBadge');
   if(badge){
     if(state.backendAvailable===true){ badge.textContent='Backend connected'; badge.className='backend-badge on'; }
@@ -805,6 +823,11 @@ function render(){
   if(state.stage==='plan') scene.innerHTML = renderPlan();
   if(state.stage==='rendering') scene.innerHTML = renderRendering();
   if(state.stage==='result') scene.innerHTML = renderResult();
+  if(state.preview && state.stage!=='landing'){
+    const b = document.createElement('div'); b.className='preview-banner';
+    b.textContent = 'SAMPLE PREVIEW — no footage loaded. Placeholder values, nothing is analyzed or rendered.';
+    scene.prepend(b);
+  }
   bindStageEvents();
 }
 
@@ -955,6 +978,7 @@ function renderUpload(){
 
   <div class="bottom-bar">
     <span class="hint-txt">${canContinue? 'Ready — Editora will start by watching your footage.' : 'Add footage and pick an intent to continue.'}</span>
+    <button class="btn btn-ghost" id="previewBtn" title="Browse all pages with sample placeholder data">Preview pages (sample)</button>
     <button class="btn btn-primary" id="toAnalyze" ${canContinue?'':'disabled'}>Analyze footage
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
     </button>
@@ -1062,6 +1086,12 @@ async function runAnalyzingSequence(){
     if(label) status.textContent = label;
   }
 
+  if(state.preview){
+    logFootage('Sample preview — no footage was analyzed');
+    logDna('Placeholder step, shown for navigation only');
+    setProgress(100,'Sample preview');
+    return;
+  }
   if(state.hasRef) drawIdleWave(document.getElementById('dnaCanvas'));
 
   await checkBackend();
@@ -1359,6 +1389,13 @@ async function runRenderSequence(){
     if(label) status.textContent = label;
   }
 
+  if(state.preview){
+    sub.textContent = 'Sample preview — nothing is being rendered.';
+    setProgress(100,'Sample preview');
+    setTimeout(()=>{ if(state.preview && state.stage==='rendering') setStage('result'); }, 1200);
+    return;
+  }
+
   if(state.backendAvailable && state.backendJobId){
     sub.textContent = 'Real ffmpeg cut + concat + loudness normalize running on the backend — real mp4 output.';
     setProgress(10, 'Rendering on backend…');
@@ -1452,7 +1489,7 @@ function renderResult(){
     : `<li>No significant silence found</li>`;
 
   const chatMsgs = state.chatResult.map(m=>`<div class="chat-bubble ${m.role}">${m.text}</div>`).join('');
-  const realBadge = L.exportReal
+  const realBadge = state.preview ? `<span class="rstat">SAMPLE PREVIEW — no real export</span>` : L.exportReal
     ? `<span class="rstat">${L.viaBackend ? 'Real export — via backend (ffmpeg, real mp4)' : 'Real export — re-cut in your browser'}</span>`
     : `<span class="rstat">Preview — export unsupported in this browser</span>`;
 
@@ -1487,7 +1524,7 @@ function renderResult(){
       </div>
     </div>
 
-    <div class="section-title">What Editora actually did <small>Measured from your real footage — the numbers below aren't a mockup.</small></div>
+    <div class="section-title">What Editora actually did <small>${state.preview ? 'Sample placeholder values — no footage was processed.' : 'Measured from your real footage — the numbers below aren\'t a mockup.'}</small></div>
     <div class="improve-grid">
       <div class="improve-card">
         <div class="icard-top"><div class="icard-icon" style="background:var(--surface-3);">✂️</div><div class="icard-title">Silence removed</div></div>
@@ -1601,9 +1638,12 @@ function bindStageEvents(){
       btn.onclick = ()=>{ state.intent = btn.dataset.intent; render(); };
     });
 
+    const previewBtn = document.getElementById('previewBtn');
+    if(previewBtn) previewBtn.onclick = ()=>{ state.preview = true; setStage('plan'); };
     const toAnalyze = document.getElementById('toAnalyze');
     if(toAnalyze) toAnalyze.onclick = ()=>{
       if(state.rawFiles.length===0 || !state.intent) return;
+      state.preview = false;
       state.styleDNA = null;
       setStage('analyzing');
     };
@@ -1657,7 +1697,7 @@ function bindStageEvents(){
     document.getElementById('backToPlan').onclick = ()=> setStage('plan');
     document.getElementById('startOverBtn').onclick = ()=>{
       if(confirm('Start a new edit? This clears your current project.')){
-        Object.assign(state, {stage:'landing', rawFiles:[], refFile:null, goalText:'', intent:null, hasRef:false, styleDNA:null, refStats:null, totalDuration:0, totalSilenceGaps:0, totalSilenceTime:0, gain:1, gainDb:0, newDuration:0, finalVideoUrl:null, beats:[], decisions:[], chatPlan:[], chatResult:[], ledger:null, backendJobId:null, planReasoning:null});
+        Object.assign(state, {preview:false, stage:'landing', rawFiles:[], refFile:null, goalText:'', intent:null, hasRef:false, styleDNA:null, refStats:null, totalDuration:0, totalSilenceGaps:0, totalSilenceTime:0, gain:1, gainDb:0, newDuration:0, finalVideoUrl:null, beats:[], decisions:[], chatPlan:[], chatResult:[], ledger:null, backendJobId:null, planReasoning:null});
         setStage('landing');
       }
     };
@@ -1694,6 +1734,10 @@ document.getElementById('themeToggle').onclick = ()=>{
 };
 
 /* ---------------- init ---------------- */
+document.getElementById('stageTrack').addEventListener('click', e=>{
+  const seg = e.target.closest('[data-stage]');
+  if(seg && state.preview) setStage(seg.dataset.stage);
+});
 renderTopbar();
 render();
 checkBackend().then(()=> renderTopbar());
