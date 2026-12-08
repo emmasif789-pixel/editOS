@@ -15,4 +15,4 @@ Local-first creative intelligence and video production platform. Zero paid servi
 - `npm run build` - production build
 
 ## Status
-Phase 1 (foundation) complete. See the roadmap in the project specification.
+Phases 1-2 complete (foundation, brand profiles, backup/restore).

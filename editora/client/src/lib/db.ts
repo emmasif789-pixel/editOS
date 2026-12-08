@@ -54,6 +54,16 @@ export class LocalStore {
     return saved;
   }
 
+  /** Writes a record exactly as given (used by backup restore so original timestamps survive). */
+  async putRaw(store: StoreName, record: StoredRecord): Promise<void> {
+    await this.db.put(store, record);
+  }
+
+  async getAllSettings(): Promise<Record<string, unknown>> {
+    const rows = (await this.db.getAll('settings')) as { key: string; value: unknown }[];
+    return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  }
+
   async get(store: StoreName, id: string): Promise<StoredRecord | undefined> {
     return this.db.get(store, id);
   }

@@ -1,6 +1,7 @@
 import styles from './App.module.css';
 import { ROUTES } from './lib/routes';
 import { useHashRoute } from './lib/useHashRoute';
+import BrandProfile from './pages/BrandProfile';
 import Dashboard from './pages/Dashboard';
 import Placeholder from './pages/Placeholder';
 import Settings from './pages/Settings';
@@ -34,6 +35,7 @@ export default function App() {
       </aside>
       <main className={styles.main}>
         {route.path === 'dashboard' && <Dashboard />}
+        {route.path === 'brand-profile' && <BrandProfile />}
         {route.path === 'settings' && <Settings />}
         {route.phase !== null && <Placeholder route={route} />}
       </main>

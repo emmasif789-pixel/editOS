@@ -60,7 +60,7 @@ export default function Dashboard() {
           ) : data.brandName ? (
             <p className={styles.big}>{data.brandName}</p>
           ) : (
-            <p className={styles.empty}>No brand yet. Brand profiles arrive in Phase 2.</p>
+            <p className={styles.empty}>No brand yet. Create one under Brand Profile.</p>
           )}
         </section>
 

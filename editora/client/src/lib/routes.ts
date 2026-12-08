@@ -12,7 +12,7 @@ export const ROUTES: RouteDef[] = [
   {
     path: 'brand-profile',
     label: 'Brand Profile',
-    phase: 2,
+    phase: null,
     summary: 'Tell Editora who the brand is, so every recommendation fits it.',
     willDo: ['Create, edit and save brand profiles', 'Record voice, audience, restrictions and approved claims', 'Export and restore your data'],
   },
