@@ -739,7 +739,7 @@ async function exportEditedVideos(fileEntries, onProgress){
   const capture = video.captureStream ? video.captureStream() : video.mozCaptureStream();
   const videoTrack = capture.getVideoTracks()[0];
   const combined = new MediaStream([videoTrack, ...dest.stream.getAudioTracks()]);
-  const mimeCandidates = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  const mimeCandidates = ['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
   const mime = mimeCandidates.find(m=> window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m));
   const recorder = new MediaRecorder(combined, mime?{mimeType:mime}:undefined);
   const chunks = [];
@@ -766,8 +766,9 @@ async function exportEditedVideos(fileEntries, onProgress){
   }
 
   const finalBlob = await new Promise(resolve=>{
-    recorder.onstop = ()=> resolve(new Blob(chunks, {type:'video/webm'}));
-    if(recorder.state!=='inactive') recorder.stop(); else resolve(new Blob(chunks,{type:'video/webm'}));
+    const outType = (recorder.mimeType||mime||'video/webm').split(';')[0];
+    recorder.onstop = ()=> resolve(new Blob(chunks, {type:outType}));
+    if(recorder.state!=='inactive') recorder.stop(); else resolve(new Blob(chunks,{type:outType}));
   });
 
   try{ document.body.removeChild(video); }catch(e){}
@@ -1447,10 +1448,11 @@ async function runRenderSequence(){
 
   setProgress(2, 'Preparing export…');
   try{
-    const {url} = await exportEditedVideos(state.rawFiles, (done,total)=>{
+    const {url, blob} = await exportEditedVideos(state.rawFiles, (done,total)=>{
       setProgress(5 + (done/total)*90, `Cutting… (${done}/${total} segments)`);
     });
     state.finalVideoUrl = url;
+    state.finalVideoType = blob.type;
   }catch(err){
     console.error('export failed', err);
     sub.textContent = "Export hit a snag in this browser — showing your original footage instead. The cut list below is still real.";
@@ -1706,7 +1708,7 @@ function bindStageEvents(){
         const a = document.createElement('a');
         a.href = state.finalVideoUrl;
         a.download = state.ledger && state.ledger.viaBackend ? 'Editora_Export.mp4'
-                    : state.ledger && state.ledger.exportReal ? 'Editora_Export.webm'
+                    : state.ledger && state.ledger.exportReal ? ('Editora_Export.' + ((state.finalVideoType||'').includes('mp4') ? 'mp4' : 'webm'))
                     : (state.rawFiles[0] ? state.rawFiles[0].name : 'Editora_Export');
         if(state.ledger && state.ledger.viaBackend) a.target = '_blank';
         a.click();
