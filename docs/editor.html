@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Editora — Editor</title>
+<style>
+:root{--bg:#111318;--panel:#1a1d24;--line:#2a2f3a;--text:#e8e6e1;--mut:#8e949f;--acc:#ff5a36;--ok:#3ecf8e;--bad:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,'Segoe UI',sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:10px 18px;border-bottom:1px solid var(--line)}
+header a{color:var(--mut);text-decoration:none}
+header h1{font-size:16px;margin:0}
+main{display:grid;grid-template-columns:430px 1fr;gap:16px;padding:16px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+summary{padding:10px 14px;cursor:pointer;font-weight:600}
+.body{padding:0 14px 14px}
+.row{border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px}
+.mut{color:var(--mut)}
+label{display:block;font-size:12px;color:var(--mut);margin-top:8px}
+input,select,button,textarea{font:inherit;color:var(--text);background:#0f1115;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+input[type=range]{padding:0;width:100%}
+input[type=number]{width:90px}
+input[type=text]{width:100%}
+input[type=color]{padding:0;height:30px;width:50px}
+button,.btn{cursor:pointer;background:#232834;display:inline-block}
+button:hover,.btn:hover{border-color:var(--acc)}
+button.main,.btn.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;padding:9px 16px}
+button:disabled{opacity:.4;cursor:not-allowed}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px}
+.stage{background:#000;border-radius:10px;padding:8px}
+canvas{display:block;margin:0 auto;max-width:100%;max-height:68vh;background:#000}
+.bar{height:10px;background:#0f1115;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.bar>div{height:100%;width:0;background:var(--acc)}
+#msg{padding:10px 14px;border-radius:8px;margin-bottom:10px;display:none}
+#msg.bad{display:block;background:#3a1d1d;color:var(--bad)}
+#msg.ok{display:block;background:#173226;color:var(--ok)}
+#msg.warn{display:block;background:#33291a;color:#f0b84a}
+.locked #left{pointer-events:none;opacity:.5}
+#result video{width:100%;max-height:60vh;background:#000;border-radius:8px;margin-top:10px}
+.tag{font-size:11px;background:#232834;border-radius:4px;padding:2px 6px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header><a href="index.html">← Editora</a><h1>Editor</h1><span class="mut" id="support"></span></header>
+<main>
+<section id="left">
+  <details open><summary>1. Clips</summary><div class="body">
+    <label class="btn main" for="clipInput">+ Add video clips</label>
+    <input type="file" id="clipInput" accept="video/*" multiple hidden>
+    <div id="clipList"></div>
+  </div></details>
+  <details open><summary>2. Format</summary><div class="body">
+    <div class="grid2">
+      <label>Shape<select id="fmt"><option value="9:16">Vertical 9:16</option><option value="16:9">Horizontal 16:9</option><option value="1:1">Square 1:1</option></select></label>
+      <label>Fit<select id="fit"><option value="fill">Fill (crop edges)</option><option value="fit">Fit (black bars)</option></select></label>
+    </div>
+    <label>Quality<select id="quality"><option value="480">480p (fast)</option><option value="720" selected>720p</option><option value="1080">1080p (heavy)</option></select></label>
+  </div></details>
+  <details><summary>3. Text overlays</summary><div class="body">
+    <label>Text<input type="text" id="txtText" maxlength="300" placeholder="e.g. Limited offer"></label>
+    <div class="grid2">
+      <label>Show from (s, on final video)<input type="number" id="txtStart" min="0" step="0.1" value="0"></label>
+      <label>Until (s)<input type="number" id="txtEnd" min="0" step="0.1" value="3"></label>
+      <label>Position<select id="txtPos"><option value="top">Top</option><option value="center">Middle</option><option value="bottom" selected>Bottom</option></select></label>
+      <label>Size (% of height)<input type="number" id="txtSize" min="2" max="20" step="0.5" value="6"></label>
+    </div>
+    <div class="btns"><label style="margin:0">Colour <input type="color" id="txtColor" value="#ffffff"></label><button id="txtAdd" class="main">Add text</button></div>
+    <div id="txtList"></div>
+  </div></details>
+  <details><summary>4. Subtitles (.srt)</summary><div class="body">
+    <label class="btn" for="srtInput">Import .srt file</label>
+    <input type="file" id="srtInput" accept=".srt,text/plain" hidden>
+    <label>Size (% of height)<input type="number" id="subSize" min="2" max="15" step="0.5" value="4.5"></label>
+    <p class="mut" id="subInfo">No subtitles imported. Times in the file are used as times on the final video.</p>
+    <button id="subClear">Remove subtitles</button>
+  </div></details>
+  <details><summary>5. Logo / watermark</summary><div class="body">
+    <label class="btn" for="logoInput">Choose image (PNG/JPG/SVG)</label>
+    <input type="file" id="logoInput" accept="image/*" hidden>
+    <div class="grid2">
+      <label>Corner<select id="logoCorner"><option value="tl">Top left</option><option value="tr" selected>Top right</option><option value="bl">Bottom left</option><option value="br">Bottom right</option></select></label>
+      <label>Size (% of width)<input type="number" id="logoSize" min="3" max="60" step="1" value="18"></label>
+    </div>
+    <p class="mut" id="logoInfo">No logo.</p>
+    <button id="logoClear">Remove logo</button>
+  </div></details>
+  <details><summary>6. Music / extra audio</summary><div class="body">
+    <label class="btn" for="musicInput">Choose audio file</label>
+    <input type="file" id="musicInput" accept="audio/*" hidden>
+    <label>Volume %<input type="number" id="musicVol" min="0" max="200" value="60"></label>
+    <p class="mut" id="musicInfo">No audio. It starts at the beginning of the video and stops at the end.</p>
+    <button id="musicClear">Remove audio</button>
+  </div></details>
+</section>
+
+<section id="center">
+  <div id="msg" role="alert"></div>
+  <div class="stage"><canvas id="canvas" width="720" height="1280"></canvas></div>
+  <div class="btns" style="align-items:center">
+    <button id="playBtn" class="main">▶ Preview</button>
+    <input type="range" id="scrub" min="0" max="0" value="0" style="flex:1">
+    <span id="timeLbl" class="mut">0:00.0 / 0:00.0</span>
+  </div>
+  <details open style="margin-top:12px"><summary>Export</summary><div class="body">
+    <p class="mut" style="margin-top:0">Export records the preview in real time, so a 30-second video takes about 30 seconds. Keep this tab open and visible.</p>
+    <div class="btns"><button id="exportBtn" class="main">Export video</button><button id="cancelBtn" disabled>Cancel</button></div>
+    <div class="bar" style="margin-top:10px"><div id="barFill"></div></div>
+    <p id="status" class="mut">Ready.</p>
+    <div id="result"></div>
+  </div></details>
+</section>
+</main>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const S = { clips:[], texts:[], subs:[], logo:null, music:null, fmt:'9:16', fit:'fill', q:720, t:0, running:false, cancel:false, nextId:1, active:null };
+window.EditoraEditor = { state: S };
+let AC = null, bus = null, drawToken = 0;
+
+/* ---------- helpers ---------- */
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+const num = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
+const even = n => Math.max(2, Math.round(n/2)*2);
+const fmtT = s => { s = Math.max(0, s); return Math.floor(s/60) + ':' + (s%60).toFixed(1).padStart(4,'0'); };
+function showMsg(text, kind){ const m = $('msg'); m.textContent = text || ''; m.className = text ? kind : ''; }
+function dims(){ const q = S.q; if(S.fmt==='9:16') return {W:even(q), H:even(q*16/9)}; if(S.fmt==='16:9') return {W:even(q*16/9), H:even(q)}; return {W:even(q), H:even(q)}; }
+const segments = () => S.clips.map(c => ({clip:c, start:c.start, end:c.end}));
+const total = () => S.clips.reduce((a,c) => a + (c.end - c.start), 0);
+function setSize(){ const {W,H} = dims(); if(canvas.width!==W || canvas.height!==H){ canvas.width = W; canvas.height = H; } }
+
+function seek(v, t){
+  return new Promise(res => {
+    if(Math.abs(v.currentTime - t) < 0.001 && v.readyState >= 2) return res();
+    let done = false; const fin = () => { if(done) return; done = true; v.removeEventListener('seeked', fin); res(); };
+    v.addEventListener('seeked', fin); v.currentTime = t; setTimeout(fin, 4000);
+  });
+}
+function fixDuration(v){
+  return new Promise(res => { let done=false; const fin=()=>{ if(done) return; done=true; v.ontimeupdate=null; try{v.currentTime=0;}catch(e){} res(); };
+    v.ontimeupdate = fin; v.currentTime = 1e101; setTimeout(fin, 4000); });
+}
+function ensureAudio(){
+  if(!AC){ AC = new (window.AudioContext || window.webkitAudioContext)(); bus = AC.createGain(); bus.connect(AC.destination); }
+  return AC.state === 'suspended' ? AC.resume() : Promise.resolve();
+}
+
+/* ---------- drawing (used by BOTH preview and export) ---------- */
+function drawVideo(v){
+  const {W,H} = {W:canvas.width, H:canvas.height};
+  ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
+  const vw = v.videoWidth, vh = v.videoHeight; if(!vw || !vh) return;
+  const s = S.fit === 'fill' ? Math.max(W/vw, H/vh) : Math.min(W/vw, H/vh);
+  const w = vw*s, h = vh*s; ctx.drawImage(v, (W-w)/2, (H-h)/2, w, h);
+}
+function wrap(text, maxW){
+  const out = [];
+  for(const para of text.split('\n')){ let line = '';
+    for(const word of para.split(/\s+/).filter(Boolean)){ const test = line ? line+' '+word : word;
+      if(ctx.measureText(test).width > maxW && line){ out.push(line); line = word; } else line = test; }
+    out.push(line); }
+  return out;
+}
+function drawText(text, pos, sizePct, color){
+  const W = canvas.width, H = canvas.height, px = Math.max(8, Math.round(H*sizePct/100));
+  ctx.font = `700 ${px}px system-ui,'Segoe UI',Arial,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  const lines = wrap(text, W*0.9), lh = px*1.2, bh = lines.length*lh, m = H*0.06;
+  const y = pos==='top' ? m : pos==='center' ? (H-bh)/2 : pos==='sub' ? H - H*0.1 - bh : H - m - bh;
+  ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, px/7); ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.fillStyle = color;
+  lines.forEach((l,i) => { ctx.strokeText(l, W/2, y+i*lh); ctx.fillText(l, W/2, y+i*lh); });
+}
+function drawLogo(){
+  const L = S.logo; if(!L) return; const W = canvas.width, H = canvas.height;
+  const w = W*L.size/100, h = w*L.img.naturalHeight/L.img.naturalWidth, m = W*0.03;
+  ctx.drawImage(L.img, L.corner.includes('r') ? W-m-w : m, L.corner.includes('b') ? H-m-h : m, w, h);
+}
+function drawOverlays(T){
+  for(const t of S.texts) if(T >= t.start && T < t.end) drawText(t.text, t.pos, t.size, t.color);
+  const sub = S.subs.find(s => T >= s.start && T < s.end); if(sub) drawText(sub.text, 'sub', num($('subSize').value, 4.5), '#ffffff');
+  drawLogo();
+}
+function drawEmpty(){
+  setSize(); ctx.fillStyle = '#000'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = '#555'; ctx.textAlign = 'center'; ctx.font = `${Math.round(canvas.height/30)}px system-ui,sans-serif`;
+  ctx.fillText('Add a video clip to begin', canvas.width/2, canvas.height/2);
+}
+async function renderAt(T){
+  if(S.running) return; const token = ++drawToken; setSize();
+  const segs = segments(); if(!segs.length){ drawEmpty(); updateUI(0); return; }
+  let acc = 0, seg = segs[segs.length-1], local = seg.end;
+  for(const s of segs){ const len = s.end - s.start; if(T < acc + len || s === segs[segs.length-1]){ seg = s; local = s.start + clamp(T-acc, 0, len); break; } acc += len; }
+  await seek(seg.clip.video, local); if(token !== drawToken || S.running) return;
+  drawVideo(seg.clip.video); drawOverlays(T); updateUI(T);
+}
+function updateUI(T){
+  S.t = T; const tot = total(); const sc = $('scrub'); sc.max = Math.round(tot*1000); sc.value = Math.round(T*1000);
+  $('timeLbl').textContent = fmtT(T) + ' / ' + fmtT(tot);
+}
+
+/* ---------- timeline engine: plays the edit; optionally records it ---------- */
+function pickMime(){
+  const c = ['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  return c.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+}
+async function play(record){
+  const segs = segments(); if(!segs.length) throw new Error('Add at least one clip first.');
+  S.running = true; S.cancel = false; document.body.classList.add('locked');
+  await ensureAudio(); setSize();
+  const W = canvas.width, H = canvas.height, tot = total();
+  let rec = null, chunks = [], dest = null, mime = null;
+  bus.disconnect();
+  if(record){
+    dest = AC.createMediaStreamDestination(); bus.connect(dest);
+    const stream = canvas.captureStream(30); dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+    mime = pickMime();
+    const bps = clamp(Math.round(W*H*30*0.12), 1.5e6, 9e6);
+    rec = new MediaRecorder(stream, Object.assign({videoBitsPerSecond: bps, audioBitsPerSecond: 128000}, mime ? {mimeType: mime} : {}));
+    rec.ondataavailable = e => { if(e.data && e.data.size) chunks.push(e.data); };
+  } else bus.connect(AC.destination);
+  const music = S.music;
+  if(music){ music.gain.gain.value = music.volume/100; music.el.currentTime = 0; }
+  let offset = 0, started = false;
+  try{
+    for(let i = 0; i < segs.length && !S.cancel; i++){
+      const {clip, start, end} = segs[i], v = clip.video, next = segs[i+1];
+      clip.gain.gain.value = clip.volume/100;
+      if(next && next.clip !== clip) next.clip.video.currentTime = next.start; // warm up the next clip
+      await seek(v, start);
+      drawVideo(v); drawOverlays(offset);
+      if(!started){ started = true; if(rec) rec.start(250); if(music) music.el.play().catch(()=>{}); }
+      S.active = {v, rec, music, record, paused:false};
+      await v.play();
+      await new Promise(resolve => {
+        const tick = () => {
+          if(S.cancel || v.ended || v.currentTime >= end - 0.02){ v.pause(); resolve(); return; }
+          const T = offset + (v.currentTime - start);
+          drawVideo(v); drawOverlays(T); updateUI(T);
+          if(record) setProgress(T/tot);
+          requestAnimationFrame(tick);
+        };
+        tick();
+      });
+      offset += end - start;
+    }
+  } finally {
+    S.active = null;
+    if(music) music.el.pause();
+    segs.forEach(s => s.clip.video.pause());
+  }
+  let blob = null;
+  if(rec){
+    blob = await new Promise(res => { const type = (rec.mimeType || mime || 'video/webm').split(';')[0];
+      rec.onstop = () => res(new Blob(chunks, {type})); if(rec.state !== 'inactive') rec.stop(); else res(new Blob(chunks, {type})); });
+  }
+  bus.disconnect(); bus.connect(AC.destination);
+  S.running = false; document.body.classList.remove('locked');
+  return {blob, cancelled: S.cancel};
+}
+document.addEventListener('visibilitychange', () => {   // browsers freeze drawing in hidden tabs; pause instead of recording garbage
+  const a = S.active; if(!a || !a.record) return;
+  if(document.hidden){ a.v.pause(); if(a.music) a.music.el.pause(); if(a.rec && a.rec.state==='recording') a.rec.pause(); a.paused = true; setStatus('Paused — return to this tab to continue.'); }
+  else if(a.paused){ a.paused = false; if(a.rec && a.rec.state==='paused') a.rec.resume(); a.v.play(); if(a.music) a.music.el.play().catch(()=>{}); setStatus('Exporting…'); }
+});
+
+/* ---------- clips ---------- */
+async function addClip(file){
+  const url = URL.createObjectURL(file), v = document.createElement('video');
+  v.preload = 'auto'; v.playsInline = true; v.src = url;
+  await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error(`Cannot read "${file.name}". Your browser may not support its format.`)); });
+  if(!isFinite(v.duration)) await fixDuration(v);
+  if(!isFinite(v.duration) || !v.videoWidth) throw new Error(`"${file.name}" has no usable video track.`);
+  await ensureAudio();
+  const src = AC.createMediaElementSource(v), gain = AC.createGain(); src.connect(gain); gain.connect(bus);
+  S.clips.push({id:S.nextId++, name:file.name, url, video:v, duration:v.duration, start:0, end:v.duration, volume:100, cursor:0, gain});
+}
+function renderClips(){
+  const box = $('clipList'); box.innerHTML = '';
+  if(!S.clips.length) box.innerHTML = '<p class="mut">No clips yet. Add one or more video files.</p>';
+  S.clips.forEach((c, i) => {
+    const d = document.createElement('div'); d.className = 'row';
+    d.innerHTML = `<b>${i+1}. ${esc(c.name)}</b> <span class="tag">${fmtT(c.duration)} total · using ${fmtT(c.end-c.start)}</span>
+      <label>Look at <span class="curlbl">${fmtT(c.cursor)}</span><input type="range" class="cur" min="0" max="${c.duration}" step="0.05" value="${c.cursor}"></label>
+      <div class="grid2"><label>Start (s)<input type="number" class="st" min="0" step="0.1" value="${c.start.toFixed(2)}"></label>
+      <label>End (s)<input type="number" class="en" min="0" step="0.1" value="${c.end.toFixed(2)}"></label></div>
+      <div class="btns"><button class="setS">Start = here</button><button class="setE">End = here</button>
+      <label style="margin:0">Volume %<input type="number" class="vol" min="0" max="200" value="${c.volume}"></label></div>
+      <div class="btns"><button class="up" ${i===0?'disabled':''}>↑ Move up</button><button class="down" ${i===S.clips.length-1?'disabled':''}>↓ Move down</button><button class="rm">Remove</button></div>`;
+    const q = s => d.querySelector(s);
+    q('.cur').oninput = e => { c.cursor = num(e.target.value, 0); q('.curlbl').textContent = fmtT(c.cursor); showClip(c); };
+    q('.st').onchange = e => { c.start = clamp(num(e.target.value, c.start), 0, c.end - 0.1); changed(); };
+    q('.en').onchange = e => { c.end = clamp(num(e.target.value, c.end), c.start + 0.1, c.duration); changed(); };
+    q('.setS').onclick = () => { c.start = Math.min(c.cursor, c.end - 0.1); changed(); };
+    q('.setE').onclick = () => { c.end = Math.max(c.cursor, c.start + 0.1); changed(); };
+    q('.vol').onchange = e => { c.volume = clamp(num(e.target.value, 100), 0, 200); changed(); };
+    q('.up').onclick = () => { [S.clips[i-1], S.clips[i]] = [S.clips[i], S.clips[i-1]]; changed(); };
+    q('.down').onclick = () => { [S.clips[i+1], S.clips[i]] = [S.clips[i], S.clips[i+1]]; changed(); };
+    q('.rm').onclick = () => { try{ c.gain.disconnect(); }catch(e){} URL.revokeObjectURL(c.url); S.clips.splice(i,1); changed(); };
+    box.appendChild(d);
+  });
+}
+async function showClip(c){ if(S.running) return; setSize(); await seek(c.video, c.cursor); drawVideo(c.video); }
+function changed(){ renderClips(); renderAt(clamp(S.t, 0, total())); }
+
+/* ---------- text, subtitles, logo, music ---------- */
+function renderTexts(){
+  const box = $('txtList'); box.innerHTML = '';
+  S.texts.forEach((t, i) => { const d = document.createElement('div'); d.className = 'row';
+    d.innerHTML = `<b>${esc(t.text)}</b> <span class="tag">${t.start}s–${t.end}s · ${t.pos}</span> <button class="rm" style="float:right">Remove</button>`;
+    d.querySelector('.rm').onclick = () => { S.texts.splice(i,1); renderTexts(); renderAt(S.t); }; box.appendChild(d); });
+}
+$('txtAdd').onclick = () => {
+  const text = $('txtText').value.trim(); if(!text) return showMsg('Type the text first.', 'bad');
+  const start = Math.max(0, num($('txtStart').value, 0)), end = num($('txtEnd').value, 3);
+  if(end <= start) return showMsg('"Until" must be later than "Show from".', 'bad');
+  S.texts.push({text, start, end, pos:$('txtPos').value, size:clamp(num($('txtSize').value, 6), 2, 20), color:$('txtColor').value});
+  $('txtText').value = ''; showMsg(''); renderTexts(); renderAt(clamp(start, 0, total()));
+};
+function parseSRT(text){
+  const out = [];
+  for(const b of text.replace(/\r/g,'').trim().split(/\n\s*\n/)){
+    const lines = b.split('\n'), i = lines.findIndex(l => l.includes('-->')); if(i < 0) continue;
+    const m = lines[i].match(/(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)/); if(!m) continue;
+    const t = (h,mi,s,ms) => +h*3600 + +mi*60 + +s + Number('0.'+ms);
+    const body = lines.slice(i+1).join('\n').replace(/<[^>]+>/g,'').trim();
+    if(body) out.push({start:t(m[1],m[2],m[3],m[4]), end:t(m[5],m[6],m[7],m[8]), text:body});
+  }
+  return out;
+}
+$('srtInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  try{ if(f.size > 2e6) throw new Error('That subtitle file is over 2 MB.');
+    const subs = parseSRT(await f.text()); if(!subs.length) throw new Error('No subtitles found. Is this a valid .srt file?');
+    S.subs = subs; $('subInfo').textContent = `${subs.length} subtitles imported from ${f.name}.`; showMsg(''); renderAt(S.t);
+  }catch(err){ showMsg(err.message, 'bad'); }
+};
+$('subClear').onclick = () => { S.subs = []; $('subInfo').textContent = 'No subtitles imported.'; renderAt(S.t); };
+$('subSize').onchange = () => renderAt(S.t);
+$('logoInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  try{ const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+    S.logo = {img, corner:$('logoCorner').value, size:clamp(num($('logoSize').value, 18), 3, 60)}; $('logoInfo').textContent = `Logo: ${f.name}`; showMsg(''); renderAt(S.t);
+  }catch(err){ showMsg('Could not read that image.', 'bad'); }
+};
+$('logoCorner').onchange = () => { if(S.logo){ S.logo.corner = $('logoCorner').value; renderAt(S.t); } };
+$('logoSize').onchange = () => { if(S.logo){ S.logo.size = clamp(num($('logoSize').value, 18), 3, 60); renderAt(S.t); } };
+$('logoClear').onclick = () => { S.logo = null; $('logoInfo').textContent = 'No logo.'; renderAt(S.t); };
+$('musicInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  try{ const el = new Audio(); el.preload = 'auto'; el.src = URL.createObjectURL(f);
+    await new Promise((res, rej) => { el.onloadedmetadata = res; el.onerror = () => rej(new Error('Could not read that audio file.')); });
+    await ensureAudio(); if(S.music){ try{ S.music.gain.disconnect(); }catch(x){} }
+    const src = AC.createMediaElementSource(el), gain = AC.createGain(); src.connect(gain); gain.connect(bus);
+    S.music = {el, gain, volume:clamp(num($('musicVol').value, 60), 0, 200)}; $('musicInfo').textContent = `Audio: ${f.name} (${fmtT(el.duration)})`; showMsg('');
+  }catch(err){ showMsg(err.message, 'bad'); }
+};
+$('musicVol').onchange = () => { if(S.music) S.music.volume = clamp(num($('musicVol').value, 60), 0, 200); };
+$('musicClear').onclick = () => { if(S.music){ try{ S.music.gain.disconnect(); }catch(x){} S.music = null; } $('musicInfo').textContent = 'No audio.'; };
+
+/* ---------- format, preview, export ---------- */
+$('fmt').onchange = e => { S.fmt = e.target.value; renderAt(S.t); };
+$('fit').onchange = e => { S.fit = e.target.value; renderAt(S.t); };
+$('quality').onchange = e => { S.q = +e.target.value; renderAt(S.t); };
+$('clipInput').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  for(const f of files){ try{ await addClip(f); showMsg(''); }catch(err){ showMsg(err.message, 'bad'); } }
+  changed();
+};
+$('scrub').oninput = e => { if(!S.running) renderAt(num(e.target.value, 0)/1000); };
+$('playBtn').onclick = async () => {
+  if(S.running){ S.cancel = true; return; }
+  try{ $('playBtn').textContent = '■ Stop'; await play(false); }catch(err){ showMsg(err.message, 'bad'); }
+  $('playBtn').textContent = '▶ Preview'; S.running = false; document.body.classList.remove('locked');
+};
+function setStatus(t){ $('status').textContent = t; }
+function setProgress(p){ $('barFill').style.width = Math.round(clamp(p,0,1)*100) + '%'; }
+$('exportBtn').onclick = async () => {
+  if(S.running) return;
+  if(!window.MediaRecorder || !canvas.captureStream){ return showMsg('This browser cannot export video. Use a recent Chrome or Edge.', 'bad'); }
+  $('result').innerHTML = ''; showMsg(''); setProgress(0); setStatus('Exporting…');
+  $('exportBtn').disabled = true; $('cancelBtn').disabled = false;
+  try{
+    const {blob, cancelled} = await play(true);
+    if(cancelled){ setStatus('Export cancelled.'); setProgress(0); }
+    else if(!blob || !blob.size){ throw new Error('The browser produced an empty file.'); }
+    else{
+      const ext = blob.type.includes('mp4') ? 'mp4' : 'webm', url = URL.createObjectURL(blob), {W,H} = dims();
+      setProgress(1); setStatus(`Done: ${W}×${H}, ${(blob.size/1048576).toFixed(2)} MB, format ${blob.type}.`);
+      $('result').innerHTML = `<a class="btn main" id="dl" download="editora-edit.${ext}" href="${url}">Download .${ext}</a><video controls src="${url}"></video>`;
+      showMsg(ext === 'mp4' ? 'Export finished (MP4).' : 'Export finished as WebM — this browser cannot record H.264 MP4. Convert it if a site needs MP4.', ext === 'mp4' ? 'ok' : 'warn');
+    }
+  }catch(err){ setStatus('Export failed.'); showMsg('Export failed: ' + err.message, 'bad'); S.running = false; document.body.classList.remove('locked'); }
+  $('exportBtn').disabled = false; $('cancelBtn').disabled = true; renderAt(0);
+};
+$('cancelBtn').onclick = () => { S.cancel = true; };
+
+$('support').textContent = (window.MediaRecorder && canvas.captureStream) ? '' : 'This browser cannot export video — use recent Chrome or Edge.';
+renderClips(); renderTexts(); drawEmpty(); updateUI(0);
+})();
+</script>
+</body>
+</html>
