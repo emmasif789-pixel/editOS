@@ -58,6 +58,7 @@ canvas{display:block;margin:0 auto;max-width:100%;max-height:68vh;background:#00
       <label>Fit<select id="fit"><option value="fill">Fill (crop edges)</option><option value="fit">Fit (black bars)</option></select></label>
     </div>
     <label>Quality<select id="quality"><option value="480">480p (fast)</option><option value="720" selected>720p</option><option value="1080">1080p (heavy)</option></select></label>
+    <label>Dip to black between clips<select id="fade"><option value="0">None</option><option value="0.25">Short (0.25 s)</option><option value="0.5">Medium (0.5 s)</option><option value="1">Long (1 s)</option></select></label>
   </div></details>
   <details><summary>3. Text overlays</summary><div class="body">
     <label>Text<input type="text" id="txtText" maxlength="300" placeholder="e.g. Limited offer"></label>
@@ -94,6 +95,12 @@ canvas{display:block;margin:0 auto;max-width:100%;max-height:68vh;background:#00
     <p class="mut" id="musicInfo">No audio. It starts at the beginning of the video and stops at the end.</p>
     <button id="musicClear">Remove audio</button>
   </div></details>
+  <details open><summary>7. Projects (saved in this browser)</summary><div class="body">
+    <label>Project name<input type="text" id="projName" maxlength="60" placeholder="e.g. Spring promo"></label>
+    <div class="btns"><button id="projSave" class="main">Save project</button><button id="projNew">New project</button></div>
+    <p class="mut" id="saveInfo">Your work is autosaved in this browser.</p>
+    <div id="projList"></div>
+  </div></details>
 </section>
 
 <section id="center">
@@ -117,7 +124,7 @@ canvas{display:block;margin:0 auto;max-width:100%;max-height:68vh;background:#00
 (() => {
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
-const S = { clips:[], texts:[], subs:[], logo:null, music:null, fmt:'9:16', fit:'fill', q:720, t:0, running:false, cancel:false, nextId:1, active:null };
+const S = { clips:[], texts:[], subs:[], logo:null, music:null, fmt:'9:16', fit:'fill', q:720, t:0, running:false, cancel:false, nextId:1, active:null, fade:0 };
 window.EditoraEditor = { state: S };
 let AC = null, bus = null, drawToken = 0;
 
@@ -146,7 +153,7 @@ function fixDuration(v){
 }
 function ensureAudio(){
   if(!AC){ AC = new (window.AudioContext || window.webkitAudioContext)(); bus = AC.createGain(); bus.connect(AC.destination); }
-  return AC.state === 'suspended' ? AC.resume() : Promise.resolve();
+  return AC.state === 'suspended' ? Promise.race([AC.resume(), new Promise(r => setTimeout(r, 500))]) : Promise.resolve();
 }
 
 /* ---------- drawing (used by BOTH preview and export) ---------- */
@@ -183,13 +190,18 @@ function drawOverlays(T){
   const sub = S.subs.find(s => T >= s.start && T < s.end); if(sub) drawText(sub.text, 'sub', num($('subSize').value, 4.5), '#ffffff');
   drawLogo();
 }
+function drawFrame(v, T, alpha){
+  drawVideo(v);
+  if(alpha > 0){ ctx.fillStyle = `rgba(0,0,0,${Math.min(1, alpha)})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  drawOverlays(T);
+}
 function drawEmpty(){
   setSize(); ctx.fillStyle = '#000'; ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle = '#555'; ctx.textAlign = 'center'; ctx.font = `${Math.round(canvas.height/30)}px system-ui,sans-serif`;
   ctx.fillText('Add a video clip to begin', canvas.width/2, canvas.height/2);
 }
 async function renderAt(T){
-  if(S.running) return; const token = ++drawToken; setSize();
+  if(S.running) return; scheduleSave(); const token = ++drawToken; setSize();
   const segs = segments(); if(!segs.length){ drawEmpty(); updateUI(0); return; }
   let acc = 0, seg = segs[segs.length-1], local = seg.end;
   for(const s of segs){ const len = s.end - s.start; if(T < acc + len || s === segs[segs.length-1]){ seg = s; local = s.start + clamp(T-acc, 0, len); break; } acc += len; }
@@ -228,17 +240,21 @@ async function play(record){
     for(let i = 0; i < segs.length && !S.cancel; i++){
       const {clip, start, end} = segs[i], v = clip.video, next = segs[i+1];
       clip.gain.gain.value = clip.volume/100;
-      if(next && next.clip !== clip) next.clip.video.currentTime = next.start; // warm up the next clip
+      if(next && next.clip.video !== v) next.clip.video.currentTime = next.start; // warm up the next clip
       await seek(v, start);
-      drawVideo(v); drawOverlays(offset);
+      const fin = i > 0 ? S.fade : 0, fout = i < segs.length-1 ? S.fade : 0;
+      const alphaAt = () => Math.max(0, fin ? 1 - (v.currentTime - start)/fin : 0, fout ? 1 - (end - v.currentTime)/fout : 0);
+      clip.gain.gain.value = clip.volume/100 * (1 - Math.min(1, alphaAt()));
+      drawFrame(v, offset, alphaAt());
       if(!started){ started = true; if(rec) rec.start(250); if(music) music.el.play().catch(()=>{}); }
       S.active = {v, rec, music, record, paused:false};
       await v.play();
       await new Promise(resolve => {
         const tick = () => {
           if(S.cancel || v.ended || v.currentTime >= end - 0.02){ v.pause(); resolve(); return; }
-          const T = offset + (v.currentTime - start);
-          drawVideo(v); drawOverlays(T); updateUI(T);
+          const T = offset + (v.currentTime - start), a = alphaAt();
+          clip.gain.gain.value = clip.volume/100 * (1 - Math.min(1, a));
+          drawFrame(v, T, a); updateUI(T);
           if(record) setProgress(T/tot);
           requestAnimationFrame(tick);
         };
@@ -267,7 +283,7 @@ document.addEventListener('visibilitychange', () => {   // browsers freeze drawi
 });
 
 /* ---------- clips ---------- */
-async function addClip(file){
+async function addClip(file, key){
   const url = URL.createObjectURL(file), v = document.createElement('video');
   v.preload = 'auto'; v.playsInline = true; v.src = url;
   await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error(`Cannot read "${file.name}". Your browser may not support its format.`)); });
@@ -275,7 +291,8 @@ async function addClip(file){
   if(!isFinite(v.duration) || !v.videoWidth) throw new Error(`"${file.name}" has no usable video track.`);
   await ensureAudio();
   const src = AC.createMediaElementSource(v), gain = AC.createGain(); src.connect(gain); gain.connect(bus);
-  S.clips.push({id:S.nextId++, name:file.name, url, video:v, duration:v.duration, start:0, end:v.duration, volume:100, cursor:0, gain});
+  const c = {id:S.nextId++, name:file.name, url, video:v, duration:v.duration, start:0, end:v.duration, volume:100, cursor:0, gain, file, key:key || mediaKey(file)};
+  S.clips.push(c); return c;
 }
 function renderClips(){
   const box = $('clipList'); box.innerHTML = '';
@@ -288,7 +305,7 @@ function renderClips(){
       <label>End (s)<input type="number" class="en" min="0" step="0.1" value="${c.end.toFixed(2)}"></label></div>
       <div class="btns"><button class="setS">Start = here</button><button class="setE">End = here</button>
       <label style="margin:0">Volume %<input type="number" class="vol" min="0" max="200" value="${c.volume}"></label></div>
-      <div class="btns"><button class="up" ${i===0?'disabled':''}>↑ Move up</button><button class="down" ${i===S.clips.length-1?'disabled':''}>↓ Move down</button><button class="rm">Remove</button></div>`;
+      <div class="btns"><button class="split">Split at "Look at"</button><button class="up" ${i===0?'disabled':''}>↑ Move up</button><button class="down" ${i===S.clips.length-1?'disabled':''}>↓ Move down</button><button class="rm">Remove</button></div>`;
     const q = s => d.querySelector(s);
     q('.cur').oninput = e => { c.cursor = num(e.target.value, 0); q('.curlbl').textContent = fmtT(c.cursor); showClip(c); };
     q('.st').onchange = e => { c.start = clamp(num(e.target.value, c.start), 0, c.end - 0.1); changed(); };
@@ -298,7 +315,11 @@ function renderClips(){
     q('.vol').onchange = e => { c.volume = clamp(num(e.target.value, 100), 0, 200); changed(); };
     q('.up').onclick = () => { [S.clips[i-1], S.clips[i]] = [S.clips[i], S.clips[i-1]]; changed(); };
     q('.down').onclick = () => { [S.clips[i+1], S.clips[i]] = [S.clips[i], S.clips[i+1]]; changed(); };
-    q('.rm').onclick = () => { try{ c.gain.disconnect(); }catch(e){} URL.revokeObjectURL(c.url); S.clips.splice(i,1); changed(); };
+    q('.split').onclick = () => {
+      if(c.cursor <= c.start + 0.1 || c.cursor >= c.end - 0.1) return showMsg('Move "Look at" to a point inside the part you are using, then split.', 'bad');
+      showMsg(''); const part = Object.assign({}, c, {id:S.nextId++, start:c.cursor}); c.end = c.cursor; S.clips.splice(i+1, 0, part); changed();
+    };
+    q('.rm').onclick = () => { S.clips.splice(i,1); if(!S.clips.some(x => x.url === c.url)){ try{ c.gain.disconnect(); }catch(e){} URL.revokeObjectURL(c.url); } changed(); };
     box.appendChild(d);
   });
 }
@@ -339,26 +360,32 @@ $('srtInput').onchange = async e => {
 };
 $('subClear').onclick = () => { S.subs = []; $('subInfo').textContent = 'No subtitles imported.'; renderAt(S.t); };
 $('subSize').onchange = () => renderAt(S.t);
+async function loadLogo(f, key, corner, size){
+  const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+  S.logo = {img, file:f, key:key || mediaKey(f), corner:corner || $('logoCorner').value, size:size || clamp(num($('logoSize').value, 18), 3, 60)};
+  $('logoCorner').value = S.logo.corner; $('logoSize').value = S.logo.size; $('logoInfo').textContent = 'Logo: ' + f.name;
+}
 $('logoInput').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if(!f) return;
-  try{ const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
-    S.logo = {img, corner:$('logoCorner').value, size:clamp(num($('logoSize').value, 18), 3, 60)}; $('logoInfo').textContent = `Logo: ${f.name}`; showMsg(''); renderAt(S.t);
-  }catch(err){ showMsg('Could not read that image.', 'bad'); }
+  try{ await loadLogo(f); showMsg(''); renderAt(S.t); }catch(err){ showMsg('Could not read that image.', 'bad'); }
 };
 $('logoCorner').onchange = () => { if(S.logo){ S.logo.corner = $('logoCorner').value; renderAt(S.t); } };
 $('logoSize').onchange = () => { if(S.logo){ S.logo.size = clamp(num($('logoSize').value, 18), 3, 60); renderAt(S.t); } };
 $('logoClear').onclick = () => { S.logo = null; $('logoInfo').textContent = 'No logo.'; renderAt(S.t); };
+async function loadMusic(f, key, volume){
+  const el = new Audio(); el.preload = 'auto'; el.src = URL.createObjectURL(f);
+  await new Promise((res, rej) => { el.onloadedmetadata = res; el.onerror = () => rej(new Error('Could not read that audio file.')); });
+  await ensureAudio(); if(S.music){ try{ S.music.gain.disconnect(); }catch(x){} }
+  const src = AC.createMediaElementSource(el), gain = AC.createGain(); src.connect(gain); gain.connect(bus);
+  S.music = {el, gain, file:f, key:key || mediaKey(f), volume:clamp(volume ?? num($('musicVol').value, 60), 0, 200)};
+  $('musicVol').value = S.music.volume; $('musicInfo').textContent = `Audio: ${f.name} (${fmtT(el.duration)})`;
+}
 $('musicInput').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if(!f) return;
-  try{ const el = new Audio(); el.preload = 'auto'; el.src = URL.createObjectURL(f);
-    await new Promise((res, rej) => { el.onloadedmetadata = res; el.onerror = () => rej(new Error('Could not read that audio file.')); });
-    await ensureAudio(); if(S.music){ try{ S.music.gain.disconnect(); }catch(x){} }
-    const src = AC.createMediaElementSource(el), gain = AC.createGain(); src.connect(gain); gain.connect(bus);
-    S.music = {el, gain, volume:clamp(num($('musicVol').value, 60), 0, 200)}; $('musicInfo').textContent = `Audio: ${f.name} (${fmtT(el.duration)})`; showMsg('');
-  }catch(err){ showMsg(err.message, 'bad'); }
+  try{ await loadMusic(f); showMsg(''); scheduleSave(); }catch(err){ showMsg(err.message, 'bad'); }
 };
-$('musicVol').onchange = () => { if(S.music) S.music.volume = clamp(num($('musicVol').value, 60), 0, 200); };
-$('musicClear').onclick = () => { if(S.music){ try{ S.music.gain.disconnect(); }catch(x){} S.music = null; } $('musicInfo').textContent = 'No audio.'; };
+$('musicVol').onchange = () => { if(S.music){ S.music.volume = clamp(num($('musicVol').value, 60), 0, 200); scheduleSave(); } };
+$('musicClear').onclick = () => { if(S.music){ try{ S.music.gain.disconnect(); }catch(x){} S.music = null; } $('musicInfo').textContent = 'No audio.'; scheduleSave(); };
 
 /* ---------- format, preview, export ---------- */
 $('fmt').onchange = e => { S.fmt = e.target.value; renderAt(S.t); };
@@ -397,8 +424,86 @@ $('exportBtn').onclick = async () => {
 };
 $('cancelBtn').onclick = () => { S.cancel = true; };
 
+/* ---------- projects: saved in this browser's IndexedDB (files stay on this computer) ---------- */
+const mediaKey = f => `${f.name}|${f.size}|${f.lastModified}`;
+let saveTimer = null, loading = false;
+function openDb(){ return new Promise((res, rej) => {
+  if(!window.indexedDB) return rej(new Error('Saving is not available in this browser.'));
+  const r = indexedDB.open('editora-editor', 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore('media', {keyPath:'key'}); r.result.createObjectStore('projects', {keyPath:'id'}); };
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function db(store, mode, fn){ const d = await openDb(); return new Promise((res, rej) => {
+  const tx = d.transaction(store, mode); let req; try{ req = fn(tx.objectStore(store)); }catch(e){ d.close(); return rej(e); }
+  tx.oncomplete = () => { d.close(); res(req ? req.result : undefined); }; tx.onerror = tx.onabort = () => { d.close(); rej(tx.error || new Error('Storage error')); }; }); }
+const dbGet = (s,k) => db(s,'readonly',o => o.get(k)), dbPut = (s,v) => db(s,'readwrite',o => o.put(v)),
+      dbAll = s => db(s,'readonly',o => o.getAll()), dbKeys = s => db(s,'readonly',o => o.getAllKeys()), dbDel = (s,k) => db(s,'readwrite',o => o.delete(k));
+async function gcMedia(){ const keep = new Set((await dbAll('projects')).flatMap(p => p.mediaKeys)); for(const k of await dbKeys('media')) if(!keep.has(k)) await dbDel('media', k); }
+async function saveProject(id, name){
+  const files = new Map(); S.clips.forEach(c => files.set(c.key, c.file)); if(S.logo) files.set(S.logo.key, S.logo.file); if(S.music) files.set(S.music.key, S.music.file);
+  for(const [key, f] of files) if(!(await dbGet('media', key))) await dbPut('media', {key, name:f.name, blob:f});
+  const data = {fmt:S.fmt, fit:S.fit, q:S.q, fade:S.fade, subSize:num($('subSize').value, 4.5), texts:S.texts, subs:S.subs,
+    segs:S.clips.map(c => ({key:c.key, start:c.start, end:c.end, volume:c.volume})),
+    logo:S.logo ? {key:S.logo.key, corner:S.logo.corner, size:S.logo.size} : null, music:S.music ? {key:S.music.key, volume:S.music.volume} : null};
+  await dbPut('projects', {id, name, updated:Date.now(), data, mediaKeys:[...files.keys()]});
+}
+function scheduleSave(){
+  if(loading) return; clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => { try{ await saveProject('autosave', 'Autosave'); await gcMedia(); $('saveInfo').textContent = 'Autosaved at ' + new Date().toLocaleTimeString() + '.'; }
+    catch(e){ $('saveInfo').textContent = 'Autosave failed: ' + e.message; } }, 1200);
+}
+function clearAll(){
+  const urls = new Set(); S.clips.forEach(c => { if(!urls.has(c.url)){ urls.add(c.url); try{ c.gain.disconnect(); }catch(e){} URL.revokeObjectURL(c.url); } });
+  S.clips = []; S.texts = []; S.subs = []; S.logo = null; if(S.music){ try{ S.music.gain.disconnect(); }catch(e){} S.music = null; }
+  $('subInfo').textContent = 'No subtitles imported.'; $('logoInfo').textContent = 'No logo.'; $('musicInfo').textContent = 'No audio.'; S.t = 0;
+}
+async function loadProject(data){
+  loading = true;
+  try{
+    clearAll();
+    const need = new Set([...data.segs.map(x => x.key), data.logo && data.logo.key, data.music && data.music.key].filter(Boolean)), files = new Map();
+    for(const key of need){ const m = await dbGet('media', key); if(m) files.set(key, m.blob instanceof File ? m.blob : new File([m.blob], m.name, {type:m.blob.type})); }
+    const bases = new Map();
+    for(const sg of data.segs) if(!bases.has(sg.key) && files.has(sg.key)) bases.set(sg.key, await addClip(files.get(sg.key), sg.key));
+    const out = [], used = new Set();
+    for(const sg of data.segs){ const base = bases.get(sg.key); if(!base) continue;
+      const c = used.has(sg.key) ? Object.assign({}, base, {id:S.nextId++}) : (used.add(sg.key), base);
+      Object.assign(c, {start:clamp(sg.start, 0, base.duration), end:clamp(sg.end, 0.1, base.duration), volume:sg.volume, cursor:sg.start}); out.push(c); }
+    S.clips = out; S.fmt = data.fmt; S.fit = data.fit; S.q = data.q; S.fade = data.fade || 0;
+    $('fmt').value = S.fmt; $('fit').value = S.fit; $('quality').value = String(S.q); $('fade').value = String(S.fade); $('subSize').value = data.subSize || 4.5;
+    S.texts = data.texts || []; S.subs = data.subs || []; if(S.subs.length) $('subInfo').textContent = `${S.subs.length} subtitles restored.`;
+    if(data.logo && files.has(data.logo.key)) await loadLogo(files.get(data.logo.key), data.logo.key, data.logo.corner, data.logo.size);
+    if(data.music && files.has(data.music.key)) await loadMusic(files.get(data.music.key), data.music.key, data.music.volume);
+    renderClips(); renderTexts(); await renderAt(0);
+    return data.segs.filter(x => !bases.has(x.key)).length;
+  } finally { loading = false; }
+}
+async function refreshProjects(){
+  const box = $('projList');
+  try{
+    const all = (await dbAll('projects')).filter(p => p.id !== 'autosave').sort((a, b) => b.updated - a.updated);
+    box.innerHTML = all.length ? '' : '<p class="mut">No saved projects yet.</p>';
+    for(const p of all){ const d = document.createElement('div'); d.className = 'row';
+      d.innerHTML = `<b>${esc(p.name)}</b> <span class="tag">${new Date(p.updated).toLocaleString()}</span><div class="btns"><button class="open">Open</button><button class="del">Delete</button></div>`;
+      d.querySelector('.open').onclick = async () => { try{ const miss = await loadProject(p.data); $('projName').value = p.name; showMsg(miss ? `Opened, but ${miss} clip(s) could not be found.` : `Opened "${p.name}".`, miss ? 'warn' : 'ok'); }catch(e){ showMsg('Could not open: ' + e.message, 'bad'); } };
+      d.querySelector('.del').onclick = async () => { await dbDel('projects', p.id); await gcMedia(); refreshProjects(); };
+      box.appendChild(d); }
+  }catch(e){ box.innerHTML = '<p class="mut">' + esc(e.message) + '</p>'; }
+}
+async function initProjects(){
+  $('fade').onchange = e => { S.fade = num(e.target.value, 0); scheduleSave(); };
+  $('projSave').onclick = async () => {
+    const name = $('projName').value.trim(); if(!name) return showMsg('Give the project a name first.', 'bad'); if(!S.clips.length) return showMsg('Add a clip before saving.', 'bad');
+    try{ await saveProject('p:' + name.toLowerCase(), name); showMsg(`Saved "${name}".`, 'ok'); refreshProjects(); }catch(e){ showMsg('Save failed: ' + e.message, 'bad'); }
+  };
+  $('projNew').onclick = () => { clearAll(); $('projName').value = ''; renderClips(); renderTexts(); renderAt(0); showMsg(''); };
+  refreshProjects();
+  try{ const a = await dbGet('projects', 'autosave');
+    if(a && a.data.segs.length){ const miss = await loadProject(a.data); showMsg(miss ? `Restored your last session, but ${miss} clip(s) could not be found.` : 'Restored your last session.', miss ? 'warn' : 'ok'); }
+  }catch(e){ /* storage unavailable: the editor still works, just without saving */ }
+}
+
 $('support').textContent = (window.MediaRecorder && canvas.captureStream) ? '' : 'This browser cannot export video — use recent Chrome or Edge.';
-renderClips(); renderTexts(); drawEmpty(); updateUI(0);
+renderClips(); renderTexts(); drawEmpty(); updateUI(0); initProjects();
 })();
 </script>
 </body>
