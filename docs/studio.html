@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Editora Studio</title>
+<style>
+:root{--bg:#111318;--panel:#1a1d24;--line:#2a2f3a;--text:#e8e6e1;--mut:#8e949f;--acc:#ff5a36;--ok:#3ecf8e;--bad:#ff6b6b;--warn:#f0b84a;--blue:#6aa9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,'Segoe UI',sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header a{color:var(--mut);text-decoration:none}header h1{font-size:16px;margin:0}
+nav{display:flex;gap:6px;flex-wrap:wrap}nav button{background:transparent}nav button.on{border-color:var(--acc);color:#fff}
+main{max-width:1100px;margin:0 auto;padding:16px}
+section{display:none}section.on{display:block}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.split{display:grid;grid-template-columns:260px 1fr;gap:16px;align-items:start}@media(max-width:800px){.split{grid-template-columns:1fr}}
+label{display:block;font-size:12px;color:var(--mut);margin-top:10px}label.chk{display:inline-flex;gap:6px;align-items:center;margin-right:14px;color:var(--text);font-size:13px}
+input,select,textarea,button{font:inherit;color:var(--text);background:#0f1115;border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+input[type=text],input[type=url],input[type=date],input[type=number],select,textarea{width:100%}textarea{min-height:64px;resize:vertical}
+input[type=checkbox]{width:auto}button,.btn{cursor:pointer;background:#232834;display:inline-block}button:hover{border-color:var(--acc)}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}button.danger{color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid3{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}@media(max-width:700px){.grid,.grid3{grid-template-columns:1fr 1fr}}
+.mut{color:var(--mut)}.err{color:var(--bad);font-size:12px;margin-top:3px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+#msg{display:none;padding:10px 14px;border-radius:8px;margin-bottom:12px}#msg.bad{display:block;background:#3a1d1d;color:var(--bad)}#msg.ok{display:block;background:#173226;color:var(--ok)}
+.badge{display:inline-block;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:700;border:1px solid var(--line)}
+.CREATE{color:var(--ok);border-color:var(--ok)}.ADAPT{color:var(--warn);border-color:var(--warn)}.SKIP{color:var(--bad);border-color:var(--bad)}.NEED_MORE_INFORMATION{color:var(--blue);border-color:var(--blue)}
+.tag{font-size:11px;background:#232834;border-radius:4px;padding:2px 6px;color:var(--mut);margin-right:4px}.tag.rule{color:var(--blue)}
+table{width:100%;border-collapse:collapse;margin-top:8px}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-size:13px}
+.bar{height:8px;background:#0f1115;border-radius:4px;overflow:hidden;min-width:80px}.bar i{display:block;height:100%;background:var(--acc)}
+details summary{cursor:pointer;color:var(--mut);margin-top:8px}ul.plain{margin:6px 0;padding-left:18px}
+</style></head><body>
+<header><h1>Editora Studio</h1>
+<nav id="nav"><button data-s="brand">Brand profile</button><button data-s="inbox">Reference inbox</button><button data-s="library">Opportunities</button><button data-s="backup">Backup</button></nav>
+<label style="margin:0">Active brand <select id="brandSelect" style="width:auto"></select></label>
+<span style="flex:1"></span><a href="editor.html">Video editor →</a><a href="index.html">Silence tool</a></header>
+<main><div id="msg" role="alert"></div>
+
+<section id="s-brand"><p class="mut">Everything Editora recommends is checked against this profile. It never invents company facts, so only enter things that are true.</p>
+<div class="split"><div><div id="brandList"></div><button id="brandNew">+ New brand</button></div>
+<form class="panel" id="brandForm" onsubmit="return false"></form></div></section>
+
+<section id="s-inbox"><div class="panel mut" id="legend"><span class="tag">You provided</span> everything you type here. <span class="tag rule">Computed by rules</span> scores on the Opportunities page. <span class="tag">AI interpretation</span> not used yet. <span class="tag">Independently verified</span> only if you mark it and say how. Editora never opens, downloads or scrapes the links you enter.</div>
+<div class="split"><div><div id="refList"></div></div><form class="panel" id="refForm" onsubmit="return false"></form></div></section>
+
+<section id="s-library"><div id="libIntro" class="mut"></div><div id="libList"></div>
+<details class="panel"><summary>How scoring works</summary><div id="rulesText" class="mut"></div></details></section>
+
+<section id="s-backup"><div class="panel"><p class="mut" style="margin-top:0">Export brands, references and screenshots to one JSON file. Restoring adds the file's records and overwrites any with the same ID; it never deletes anything.</p>
+<div class="row"><button id="exportBtn" class="main">Export backup</button><label class="btn" for="importFile" style="margin:0">Restore from file</label><input type="file" id="importFile" accept=".json,application/json" hidden></div></div></section>
+</main>
+<script src="studio-engine.js"></script>
+<script>
+(() => {
+const E = window.StudioEngine, $ = id => document.getElementById(id);
+const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) { if (a === 'class') e.className = v; else if (a.startsWith('on')) e[a] = v; else if (a === 'text') e.textContent = v; else if (v !== false && v != null) e.setAttribute(a, v === true ? '' : v); } k.flat().forEach(c => e.append(c instanceof Node ? c : document.createTextNode(c ?? ''))); return e; };
+const uid = p => p + '_' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + Math.random().toString(16).slice(2));
+const S = { brands: [], refs: [], activeId: null, editBrand: null, editRef: null, newFiles: [], dropFiles: new Set() };
+window.EditoraStudio = { state: S };
+const msg = (t, k) => { const m = $('msg'); m.textContent = t || ''; m.className = t ? k : ''; };
+
+/* ---------- storage (IndexedDB, this browser only) ---------- */
+function openDb() { return new Promise((res, rej) => { if (!window.indexedDB) return rej(new Error('This browser cannot store data locally.')); const r = indexedDB.open('editora-studio', 1);
+  r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('brands', { keyPath: 'id' }); d.createObjectStore('refs', { keyPath: 'id' }); d.createObjectStore('files', { keyPath: 'id' }); d.createObjectStore('settings', { keyPath: 'key' }); };
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function db(store, mode, fn) { const d = await openDb(); return new Promise((res, rej) => { const tx = d.transaction(store, mode); let q; try { q = fn(tx.objectStore(store)); } catch (e) { d.close(); return rej(e); }
+  tx.oncomplete = () => { d.close(); res(q ? q.result : undefined); }; tx.onerror = tx.onabort = () => { d.close(); rej(tx.error || new Error('Storage error')); }; }); }
+const dbGet = (s, k) => db(s, 'readonly', o => o.get(k)), dbPut = (s, v) => db(s, 'readwrite', o => o.put(v)), dbAll = s => db(s, 'readonly', o => o.getAll()), dbDel = (s, k) => db(s, 'readwrite', o => o.delete(k));
+async function load() {
+  S.brands = (await dbAll('brands')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  S.refs = (await dbAll('refs')).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+  const a = await dbGet('settings', 'activeBrandId'); S.activeId = a && S.brands.some(b => b.id === a.value) ? a.value : (S.brands[0] ? S.brands[0].id : null);
+}
+const activeBrand = () => S.brands.find(b => b.id === S.activeId) || null;
+
+/* ---------- navigation ---------- */
+function show(name) { document.querySelectorAll('main > section').forEach(s => s.classList.toggle('on', s.id === 's-' + name)); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.s === name)); if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name); if (name === 'library') renderLibrary(); if (name === 'inbox') renderRefList(); }
+$('nav').onclick = e => { if (e.target.dataset.s) { msg(''); show(e.target.dataset.s); } };
+
+/* ---------- brand profile ---------- */
+const BRAND_FIELDS = [['name', 'Brand name *', 'text'], ['industry', 'Industry and niche', 'text'], ['products', 'Products or services', 'long'], ['audience', 'Target audience', 'long'], ['market', 'Target geographical market', 'text'],
+  ['audienceProblems', 'Audience problems (one per line)', 'list'], ['audienceInterests', 'Audience interests (one per line)', 'list'], ['voice', 'Brand voice', 'long'], ['personality', 'Brand personality', 'long'],
+  ['languages', 'Preferred languages (one per line)', 'list'], ['contentPillars', 'Existing content pillars (one per line)', 'list'], ['objective', 'Main business objective', 'long'],
+  ['restrictions', 'Content restrictions: things the brand must never say or show (one per line)', 'list'], ['approvedClaims', 'Approved factual claims: only facts you confirm are true (one per line)', 'list'], ['competitors', 'Competitor references (one per line)', 'list']];
+const lines = t => [...new Set(String(t || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean))];
+function buildBrandForm() {
+  const f = $('brandForm'); f.innerHTML = '';
+  for (const [k, label, kind] of BRAND_FIELDS) f.append(el('label', { for: 'b_' + k, text: label }), kind === 'text' ? el('input', { type: 'text', id: 'b_' + k, maxlength: 200 }) : el('textarea', { id: 'b_' + k }), el('div', { class: 'err', id: 'be_' + k }));
+  f.append(el('div', { class: 'row' }, el('button', { class: 'main', id: 'brandSave', type: 'button', text: 'Save brand' }), el('button', { id: 'brandDel', type: 'button', class: 'danger', text: 'Delete' })));
+  $('brandSave').onclick = saveBrand; $('brandDel').onclick = deleteBrand;
+}
+function fillBrand(b) { S.editBrand = b ? b.id : null; for (const [k, , kind] of BRAND_FIELDS) { const v = b ? b[k] : ''; $('b_' + k).value = kind === 'list' ? (Array.isArray(v) ? v.join('\n') : '') : (v || ''); $('be_' + k).textContent = ''; } $('brandDel').style.display = b ? '' : 'none'; $('brandSave').textContent = b ? 'Save changes' : 'Save brand'; }
+async function saveBrand() {
+  const rec = {}; let bad = false;
+  for (const [k, , kind] of BRAND_FIELDS) { const raw = $('b_' + k).value; rec[k] = kind === 'list' ? lines(raw) : raw.trim(); $('be_' + k).textContent = ''; if (raw.length > 5000) { $('be_' + k).textContent = 'Too long (5000 characters maximum).'; bad = true; } }
+  if (!rec.name) { $('be_name').textContent = 'Brand name is required.'; bad = true; } else if (rec.name.length > 120) { $('be_name').textContent = 'Brand name must be 120 characters or fewer.'; bad = true; }
+  if (bad) return msg('Please fix the highlighted fields.', 'bad');
+  const now = new Date().toISOString(), old = S.brands.find(b => b.id === S.editBrand);
+  const saved = { ...rec, id: old ? old.id : uid('brand'), createdAt: old ? old.createdAt : now, updatedAt: now };
+  try { await dbPut('brands', saved); if (!S.activeId) await dbPut('settings', { key: 'activeBrandId', value: saved.id }); await load(); S.editBrand = saved.id; renderAll(); fillBrand(saved); msg(`Saved "${saved.name}".`, 'ok'); }
+  catch (e) { msg('Save failed: ' + e.message, 'bad'); }
+}
+async function deleteBrand() {
+  const b = S.brands.find(x => x.id === S.editBrand); if (!b) return;
+  if (!$('brandDel').dataset.sure) { $('brandDel').dataset.sure = '1'; $('brandDel').textContent = 'Click again to delete'; return; }
+  await dbDel('brands', b.id); if (S.activeId === b.id) await dbPut('settings', { key: 'activeBrandId', value: null }); await load(); renderAll(); fillBrand(null); msg('Brand deleted.', 'ok');
+}
+function renderBrands() {
+  const box = $('brandList'); box.innerHTML = S.brands.length ? '' : ''; if (!S.brands.length) box.append(el('p', { class: 'mut', text: 'No brands yet. Fill in the form and save.' }));
+  S.brands.forEach(b => box.append(el('div', { class: 'row', style: 'margin:0 0 6px' }, el('button', { style: 'flex:1;text-align:left', text: b.name + (b.id === S.activeId ? '  ✓ active' : ''), onclick: () => { fillBrand(b); } }))));
+  const sel = $('brandSelect'); sel.innerHTML = ''; if (!S.brands.length) sel.append(el('option', { value: '', text: '(none)' }));
+  S.brands.forEach(b => sel.append(el('option', { value: b.id, text: b.name, selected: b.id === S.activeId })));
+}
+$('brandNew').onclick = () => { fillBrand(null); msg(''); };
+$('brandSelect').onchange = async e => { S.activeId = e.target.value || null; await dbPut('settings', { key: 'activeBrandId', value: S.activeId }); renderAll(); };
+
+/* ---------- reference inbox ---------- */
+const CREATIVE = [['topic', 'Content topic'], ['format', 'Content format (e.g. "overhead ASMR pour", "get ready with me")'], ['hook', 'Opening hook'], ['structure', 'Storytelling structure'], ['rhythm', 'Editing rhythm'], ['transitions', 'Scene transitions'], ['camera', 'Camera composition'], ['onScreenText', 'On-screen text'], ['captionStyle', 'Caption style'], ['effects', 'Visual effects'], ['audio', 'Audio characteristics'], ['cta', 'Call to action'], ['audienceResponse', 'Intended audience response']];
+const FOOTAGE = [['own_phone', 'Our own phone footage'], ['product', 'Product close-ups'], ['people', 'People on camera'], ['location_props', 'Special location or props'], ['animation_vfx', 'Animation, graphics or VFX']];
+const METRICS = ['views', 'likes', 'comments', 'shares', 'saves'];
+function buildRefForm() {
+  const f = $('refForm'); f.innerHTML = '';
+  const field = (id, label, node) => [el('label', { for: id, text: label }), node, el('div', { class: 'err', id: 'e_' + id })];
+  f.append(el('h3', { id: 'refTitle', style: 'margin:0', text: 'Add a reference' }),
+    ...field('r_url', 'Link (stored as text only; Editora never opens it)', el('input', { type: 'text', id: 'r_url', maxlength: 500, placeholder: 'https://www.instagram.com/reel/…' })), el('div', { class: 'mut', id: 'r_platform' }),
+    ...field('r_observedAt', 'Date you observed it', el('input', { type: 'date', id: 'r_observedAt' })),
+    ...field('r_description', 'Description: what happens in the video', el('textarea', { id: 'r_description' })),
+    ...field('r_transcript', 'Transcript (optional)', el('textarea', { id: 'r_transcript' })), ...field('r_caption', 'Caption (optional)', el('textarea', { id: 'r_caption', style: 'min-height:40px' })),
+    ...field('r_files', 'Screenshots (up to 4 images, 5 MB each)', el('input', { type: 'file', id: 'r_files', accept: 'image/png,image/jpeg,image/webp,image/gif', multiple: true })), el('div', { id: 'r_fileList', class: 'mut' }),
+    el('label', { text: 'Engagement numbers you saw (leave blank if unknown, never guess)' }), el('div', { class: 'grid3' }, METRICS.map(m => el('div', {}, el('input', { type: 'number', id: 'r_m_' + m, min: 0, step: 1, placeholder: m }), el('div', { class: 'err', id: 'e_r_m_' + m })))),
+    ...field('r_metricsAsOf', 'Numbers as of (date)', el('input', { type: 'date', id: 'r_metricsAsOf' })),
+    ...field('r_confidence', 'How reliable is this source? (your judgement)', el('select', { id: 'r_confidence' }, ['low', 'medium', 'high'].map(v => el('option', { value: v, text: v, selected: v === 'medium' })))),
+    el('div', { class: 'row' }, el('label', { class: 'chk' }, el('input', { type: 'checkbox', id: 'r_vclaim' }), 'I checked these numbers against an independent source'), el('input', { type: 'text', id: 'r_vnote', placeholder: 'How did you verify them?', style: 'flex:1' })),
+    el('details', {}, el('summary', { text: 'Creative structure (optional, entered by you)' }), el('div', { class: 'grid' }, CREATIVE.map(([k, l]) => el('div', {}, el('label', { for: 'c_' + k, text: l }), el('input', { type: 'text', id: 'c_' + k, maxlength: 300 }))))),
+    ...field('r_twist', 'Our twist: how would the brand make this original?', el('textarea', { id: 'r_twist' })),
+    el('label', { text: 'What would making it need?' }), el('div', {}, FOOTAGE.map(([k, l]) => el('label', { class: 'chk' }, el('input', { type: 'checkbox', name: 'footage', value: k }), l))),
+    ...field('r_complexity', 'Editing complexity', el('select', { id: 'r_complexity' }, [['', 'Not specified'], ['simple', 'Simple cuts'], ['moderate', 'Moderate (text, music, transitions)'], ['heavy', 'Heavy (VFX, compositing)']].map(([v, t]) => el('option', { value: v, text: t })))),
+    el('div', { class: 'row' }, el('button', { class: 'main', type: 'button', id: 'refSave', text: 'Save reference' }), el('button', { type: 'button', id: 'refClear', text: 'Clear form' })));
+  $('refSave').onclick = saveRef; $('refClear').onclick = () => fillRef(null);
+  $('r_url').oninput = () => { const u = $('r_url').value.trim(); $('r_platform').textContent = u ? 'Detected platform: ' + E.detectPlatform(u) : ''; };
+  $('r_files').onchange = e => { S.newFiles.push(...e.target.files); e.target.value = ''; renderFileList(); };
+}
+function renderFileList() {
+  const box = $('r_fileList'); box.innerHTML = ''; const ed = S.refs.find(r => r.id === S.editRef);
+  (ed ? ed.screenshots || [] : []).filter(s => !S.dropFiles.has(s.id)).forEach(s => box.append(el('div', {}, '📎 ' + s.name + ' ', el('button', { type: 'button', text: 'Remove', onclick: () => { S.dropFiles.add(s.id); renderFileList(); } }))));
+  S.newFiles.forEach((f, i) => box.append(el('div', {}, '🆕 ' + f.name + ' ', el('button', { type: 'button', text: 'Remove', onclick: () => { S.newFiles.splice(i, 1); renderFileList(); } }))));
+}
+function fillRef(r) {
+  S.editRef = r ? r.id : null; S.newFiles = []; S.dropFiles = new Set(); const m = (r && r.metrics) || {}, p = (r && r.production) || {}, v = (r && r.verified) || {};
+  $('refTitle').textContent = r ? 'Edit reference' : 'Add a reference';
+  const set = (id, val) => { $(id).value = val ?? ''; const e = $('e_' + id); if (e) e.textContent = ''; };
+  set('r_url', r && r.url); set('r_observedAt', r && r.observedAt); set('r_description', r && r.description); set('r_transcript', r && r.transcript); set('r_caption', r && r.caption);
+  METRICS.forEach(k => set('r_m_' + k, m[k])); set('r_metricsAsOf', r && r.metricsAsOf); set('r_confidence', (r && r.confidence) || 'medium'); set('r_twist', r && r.twist); set('r_complexity', p.complexity || '');
+  $('r_vclaim').checked = !!v.claimed; $('r_vnote').value = v.note || ''; CREATIVE.forEach(([k]) => set('c_' + k, r && r[k]));
+  document.querySelectorAll('input[name=footage]').forEach(c => { c.checked = (p.footage || []).includes(c.value); });
+  $('r_url').oninput(); renderFileList(); $('refSave').textContent = r ? 'Save changes' : 'Save reference';
+}
+const numOrUndef = id => { const v = $(id).value.trim(); return v === '' ? undefined : Number(v); };
+async function saveRef() {
+  const old = S.refs.find(r => r.id === S.editRef), url = $('r_url').value.trim(), keep = ((old && old.screenshots) || []).filter(s => !S.dropFiles.has(s.id));
+  const ref = { url, platform: url ? E.detectPlatform(url) : 'none', observedAt: $('r_observedAt').value, description: $('r_description').value.trim(), transcript: $('r_transcript').value.trim(), caption: $('r_caption').value.trim(),
+    metrics: Object.fromEntries(METRICS.map(m => [m, numOrUndef('r_m_' + m)]).filter(([, v]) => v !== undefined)), metricsAsOf: $('r_metricsAsOf').value, confidence: $('r_confidence').value,
+    verified: { claimed: $('r_vclaim').checked, note: $('r_vnote').value.trim() }, twist: $('r_twist').value.trim(),
+    production: { footage: [...document.querySelectorAll('input[name=footage]:checked')].map(c => c.value), complexity: $('r_complexity').value } };
+  CREATIVE.forEach(([k]) => { ref[k] = $('c_' + k).value.trim(); });
+  const errs = E.validateReference({ ...ref, screenshots: [...keep, ...S.newFiles] }, new Date()); document.querySelectorAll('#refForm .err').forEach(e => { e.textContent = ''; });
+  let total = keep.length + S.newFiles.length; if (total > 4) errs.r_files = 'At most 4 screenshots.';
+  for (const f of S.newFiles) { if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) errs.r_files = `"${f.name}" is not a PNG, JPG, WebP or GIF image.`; else if (f.size > 5 * 1048576) errs.r_files = `"${f.name}" is larger than 5 MB.`; }
+  if (Object.keys(errs).length) { for (const [k, v] of Object.entries(errs)) { const id = k.startsWith('metrics.') ? 'e_r_m_' + k.slice(8) : 'e_' + (k === 'description' || k === 'url' || k === 'observedAt' || k === 'metricsAsOf' || k === 'twist' || k === 'transcript' || k === 'caption' ? 'r_' + k : k); const t = $(id); if (t) t.textContent = v; } return msg('Please fix the highlighted fields.', 'bad'); }
+  try {
+    const shots = [...keep]; for (const f of S.newFiles) { const id = uid('file'); await dbPut('files', { id, name: f.name, type: f.type, blob: f }); shots.push({ id, name: f.name, type: f.type, size: f.size }); }
+    for (const id of S.dropFiles) await dbDel('files', id);
+    const saved = { ...ref, screenshots: shots, id: old ? old.id : uid('ref'), submittedAt: old ? old.submittedAt : new Date().toISOString(), userDecision: old ? old.userDecision || 'pending' : 'pending' };
+    await dbPut('refs', saved); await load(); renderAll(); fillRef(null); msg('Reference saved.', 'ok');
+  } catch (e) { msg('Save failed: ' + e.message, 'bad'); }
+}
+function renderRefList() {
+  const box = $('refList'); box.innerHTML = ''; if (!S.refs.length) return box.append(el('p', { class: 'mut', text: 'No references yet. Add a link, description, screenshot or numbers you have permission to use.' }));
+  S.refs.forEach(r => { const title = r.topic || (r.description || r.caption || r.url || 'Untitled').slice(0, 70), ev = [r.description && 'description', r.transcript && 'transcript', r.caption && 'caption', (r.screenshots || []).length && 'screenshot', r.metrics && r.metrics.views != null && 'metrics', r.url && 'link'].filter(Boolean);
+    box.append(el('div', { class: 'panel' }, el('b', { text: title }), el('div', { class: 'mut', text: [r.platform !== 'none' ? r.platform : '', r.observedAt ? 'observed ' + r.observedAt : 'no observation date', 'added ' + r.submittedAt.slice(0, 10)].filter(Boolean).join(' · ') }),
+      el('div', {}, ev.map(x => el('span', { class: 'tag', text: x }))), el('div', { class: 'row' }, el('button', { text: 'Edit', onclick: () => { fillRef(r); scrollTo(0, 0); } }),
+      el('button', { class: 'danger', text: 'Delete', onclick: async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Click again to delete'; return; } for (const s of r.screenshots || []) await dbDel('files', s.id); await dbDel('refs', r.id); await load(); renderAll(); msg('Reference deleted.', 'ok'); } })))); });
+}
+
+/* ---------- opportunity library ---------- */
+function renderLibrary() {
+  const b = activeBrand(), box = $('libList'); box.innerHTML = ''; $('libIntro').textContent = '';
+  $('rulesText').innerHTML = ''; $('rulesText').append(el('p', { text: 'Weights: ' + Object.entries(E.WEIGHTS).map(([k, v]) => `${k} ${v * 100}%`).join(', ') + '. Scores are calculated by fixed code from what you entered; nothing is estimated by an AI.' }),
+    el('p', { text: `CREATE needs total ≥ ${E.RULES.create.total}, relevance ≥ ${E.RULES.create.relevance}, originality ≥ ${E.RULES.create.originality}. ADAPT needs total ≥ ${E.RULES.adapt.total} and relevance ≥ ${E.RULES.adapt.relevance}. Otherwise SKIP. Evidence quality under ${E.RULES.minEvidence}, an incomplete brand profile, or a missing brand gives NEED MORE INFORMATION. A restriction match forces SKIP. These thresholds are starting rules, not industry benchmarks.` }));
+  if (!b) return box.append(el('div', { class: 'panel mut', text: 'Create a brand profile first. Opportunities are judged against it.' }));
+  if (!S.refs.length) return box.append(el('div', { class: 'panel mut', text: 'No references to judge yet. Add some in the Reference inbox.' }));
+  $('libIntro').textContent = `Judging ${S.refs.length} reference${S.refs.length > 1 ? 's' : ''} for ${b.name}. Rule-based fit scores only: they do not predict views, engagement, sales or virality.`;
+  const results = S.refs.map(r => ({ r, x: E.scoreReference(r, b, S.refs, new Date()) })).sort((a, c) => c.x.total - a.x.total);
+  for (const { r, x } of results) {
+    const title = r.topic || (r.description || r.caption || r.url || 'Untitled').slice(0, 80);
+    const sel = el('select', { 'aria-label': 'Your decision', style: 'width:auto', onchange: async e => { r.userDecision = e.target.value; await dbPut('refs', r); msg('Your decision was saved.', 'ok'); } }, [['pending', 'Your decision: pending'], ['approved', 'Approved to develop'], ['dismissed', 'Dismissed']].map(([v, t]) => el('option', { value: v, text: t, selected: (r.userDecision || 'pending') === v })));
+    box.append(el('div', { class: 'panel', 'data-ref': r.id }, el('div', { class: 'row', style: 'margin:0' }, el('span', { class: 'badge ' + x.decision, text: x.label }), el('b', { text: title }), el('span', { class: 'tag rule', text: 'Computed by rules · fit score ' + x.total + '/100' })),
+      el('p', { text: x.why }), x.blockers.length ? el('ul', { class: 'plain' }, x.blockers.map(t => el('li', { text: '⛔ ' + t }))) : '', x.missing.length ? el('div', {}, el('b', { text: 'To get a real recommendation, add:' }), el('ul', { class: 'plain' }, x.missing.map(t => el('li', { text: t })))) : '',
+      x.competitors.length ? el('p', { class: 'mut', text: 'Mentions a competitor: ' + x.competitors.join(', ') + '. Adapt rather than copy.' }) : '',
+      el('details', {}, el('summary', { text: 'Show the scoring' }), el('table', {}, el('tr', {}, ['Criterion', 'Weight', 'Score', 'Points', 'Why'].map(h => el('th', { text: h }))), x.criteria.map(c => el('tr', {}, el('td', { text: c.label }), el('td', { text: c.weight * 100 + '%' }), el('td', {}, el('div', { class: 'bar' }, el('i', { style: 'width:' + c.score + '%' })), c.score), el('td', { text: c.points }), el('td', {}, el('ul', { class: 'plain' }, c.reasons.map(t => el('li', { text: t }))))))), el('p', { class: 'mut', text: x.note })),
+      el('div', { class: 'row' }, sel)));
+  }
+}
+
+/* ---------- backup ---------- */
+const toDataUrl = blob => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(blob); });
+$('exportBtn').onclick = async () => {
+  try { const files = []; for (const f of await dbAll('files')) files.push({ id: f.id, name: f.name, type: f.type, dataUrl: await toDataUrl(f.blob) });
+    const data = { app: 'editora-studio', version: 1, exportedAt: new Date().toISOString(), brands: S.brands, refs: S.refs, files, settings: { activeBrandId: S.activeId } };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), a = el('a', { href: url, download: 'editora-studio-backup-' + new Date().toISOString().slice(0, 10) + '.json' }); a.click(); URL.revokeObjectURL(url);
+    msg(`Backup created: ${S.brands.length} brand(s), ${S.refs.length} reference(s), ${files.length} screenshot(s).`, 'ok'); } catch (e) { msg('Export failed: ' + e.message, 'bad'); }
+};
+$('importFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { if (f.size > 60 * 1048576) throw new Error('That file is larger than 60 MB, so it is not an Editora backup.');
+    let d; try { d = JSON.parse(await f.text()); } catch (x) { throw new Error('That file is not valid JSON, so it cannot be an Editora backup.'); }
+    if (!d || d.app !== 'editora-studio') throw new Error('This is not an Editora Studio backup file.'); if (d.version !== 1) throw new Error('Unsupported backup version ' + d.version + '.');
+    const okRec = r => r && typeof r === 'object' && typeof r.id === 'string' && r.id;
+    for (const k of ['brands', 'refs', 'files']) if (!Array.isArray(d[k]) || !d[k].every(okRec)) throw new Error(`The "${k}" section of the backup is damaged. Nothing was restored.`);
+    if (!d.brands.every(b => typeof b.name === 'string' && typeof b.updatedAt === 'string') || !d.refs.every(r => typeof r.submittedAt === 'string')) throw new Error('A brand or reference in the backup is damaged. Nothing was restored.');
+    if (!d.files.every(x => typeof x.dataUrl === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(x.dataUrl))) throw new Error('A screenshot in the backup is not a valid image. Nothing was restored.');
+    for (const x of d.files) { const blob = await (await fetch(x.dataUrl)).blob(); await dbPut('files', { id: x.id, name: String(x.name || 'image'), type: blob.type, blob }); }
+    for (const b of d.brands) await dbPut('brands', b); for (const r of d.refs) await dbPut('refs', r);
+    if (d.settings && typeof d.settings.activeBrandId === 'string') await dbPut('settings', { key: 'activeBrandId', value: d.settings.activeBrandId });
+    await load(); renderAll(); msg(`Restored ${d.brands.length} brand(s), ${d.refs.length} reference(s), ${d.files.length} screenshot(s).`, 'ok');
+  } catch (err) { msg(err.message, 'bad'); }
+};
+
+function renderAll() { renderBrands(); renderRefList(); renderLibrary(); }
+(async () => {
+  buildBrandForm(); buildRefForm();
+  try { await load(); } catch (e) { msg('Local storage is unavailable: ' + e.message, 'bad'); }
+  renderAll(); fillBrand(activeBrand()); fillRef(null);
+  const start = location.hash.slice(1); show(['brand', 'inbox', 'library', 'backup'].includes(start) ? start : (S.brands.length ? 'library' : 'brand'));
+})();
+})();
+</script></body></html>
