@@ -26,7 +26,7 @@ table{width:100%;border-collapse:collapse;margin-top:8px}td,th{padding:6px 8px;b
 details summary{cursor:pointer;color:var(--mut);margin-top:8px}ul.plain{margin:6px 0;padding-left:18px}
 </style></head><body>
 <header><h1>Editora Studio</h1>
-<nav id="nav"><button data-s="brand">Brand profile</button><button data-s="inbox">Reference inbox</button><button data-s="library">Opportunities</button><button data-s="backup">Backup</button></nav>
+<nav id="nav"><button data-s="brand">Brand profile</button><button data-s="inbox">Reference inbox</button><button data-s="library">Opportunities</button><button data-s="briefs">Creative briefs</button><button data-s="backup">Backup</button></nav>
 <label style="margin:0">Active brand <select id="brandSelect" style="width:auto"></select></label>
 <span style="flex:1"></span><a href="editor.html">Video editor →</a><a href="index.html">Silence tool</a></header>
 <main><div id="msg" role="alert"></div>
@@ -41,22 +41,25 @@ details summary{cursor:pointer;color:var(--mut);margin-top:8px}ul.plain{margin:6
 <section id="s-library"><div id="libIntro" class="mut"></div><div id="libList"></div>
 <details class="panel"><summary>How scoring works</summary><div id="rulesText" class="mut"></div></details></section>
 
+<section id="s-briefs"><p id="briefIntro" class="mut"></p><div id="briefList"></div></section>
+
 <section id="s-backup"><div class="panel"><p class="mut" style="margin-top:0">Export brands, references and screenshots to one JSON file. Restoring adds the file's records and overwrites any with the same ID; it never deletes anything.</p>
 <div class="row"><button id="exportBtn" class="main">Export backup</button><label class="btn" for="importFile" style="margin:0">Restore from file</label><input type="file" id="importFile" accept=".json,application/json" hidden></div></div></section>
 </main>
 <script src="studio-engine.js"></script>
+<script src="studio-brief.js"></script>
 <script>
 (() => {
-const E = window.StudioEngine, $ = id => document.getElementById(id);
+const E = window.StudioEngine, SB = window.StudioBrief, $ = id => document.getElementById(id);
 const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) { if (a === 'class') e.className = v; else if (a.startsWith('on')) e[a] = v; else if (a === 'text') e.textContent = v; else if (v !== false && v != null) e.setAttribute(a, v === true ? '' : v); } k.flat().forEach(c => e.append(c instanceof Node ? c : document.createTextNode(c ?? ''))); return e; };
 const uid = p => p + '_' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + Math.random().toString(16).slice(2));
-const S = { brands: [], refs: [], activeId: null, editBrand: null, editRef: null, newFiles: [], dropFiles: new Set() };
+const S = { brands: [], refs: [], briefs: [], activeId: null, editBrand: null, editRef: null, newFiles: [], dropFiles: new Set() };
 window.EditoraStudio = { state: S };
 const msg = (t, k) => { const m = $('msg'); m.textContent = t || ''; m.className = t ? k : ''; };
 
 /* ---------- storage (IndexedDB, this browser only) ---------- */
-function openDb() { return new Promise((res, rej) => { if (!window.indexedDB) return rej(new Error('This browser cannot store data locally.')); const r = indexedDB.open('editora-studio', 1);
-  r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('brands', { keyPath: 'id' }); d.createObjectStore('refs', { keyPath: 'id' }); d.createObjectStore('files', { keyPath: 'id' }); d.createObjectStore('settings', { keyPath: 'key' }); };
+function openDb() { return new Promise((res, rej) => { if (!window.indexedDB) return rej(new Error('This browser cannot store data locally.')); const r = indexedDB.open('editora-studio', 2);
+  r.onupgradeneeded = () => { const d = r.result, have = [...d.objectStoreNames]; for (const [n, k] of [['brands', 'id'], ['refs', 'id'], ['files', 'id'], ['settings', 'key'], ['briefs', 'id']]) if (!have.includes(n)) d.createObjectStore(n, { keyPath: k }); };
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function db(store, mode, fn) { const d = await openDb(); return new Promise((res, rej) => { const tx = d.transaction(store, mode); let q; try { q = fn(tx.objectStore(store)); } catch (e) { d.close(); return rej(e); }
   tx.oncomplete = () => { d.close(); res(q ? q.result : undefined); }; tx.onerror = tx.onabort = () => { d.close(); rej(tx.error || new Error('Storage error')); }; }); }
@@ -64,12 +67,13 @@ const dbGet = (s, k) => db(s, 'readonly', o => o.get(k)), dbPut = (s, v) => db(s
 async function load() {
   S.brands = (await dbAll('brands')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   S.refs = (await dbAll('refs')).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+  S.briefs = (await dbAll('briefs')).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.rank ?? 9) - (b.rank ?? 9));
   const a = await dbGet('settings', 'activeBrandId'); S.activeId = a && S.brands.some(b => b.id === a.value) ? a.value : (S.brands[0] ? S.brands[0].id : null);
 }
 const activeBrand = () => S.brands.find(b => b.id === S.activeId) || null;
 
 /* ---------- navigation ---------- */
-function show(name) { document.querySelectorAll('main > section').forEach(s => s.classList.toggle('on', s.id === 's-' + name)); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.s === name)); if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name); if (name === 'library') renderLibrary(); if (name === 'inbox') renderRefList(); }
+function show(name) { document.querySelectorAll('main > section').forEach(s => s.classList.toggle('on', s.id === 's-' + name)); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.s === name)); if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name); if (name === 'library') renderLibrary(); if (name === 'briefs') renderBriefs(); if (name === 'inbox') renderRefList(); }
 $('nav').onclick = e => { if (e.target.dataset.s) { msg(''); show(e.target.dataset.s); } };
 
 /* ---------- brand profile ---------- */
@@ -174,7 +178,54 @@ function renderRefList() {
   S.refs.forEach(r => { const title = r.topic || (r.description || r.caption || r.url || 'Untitled').slice(0, 70), ev = [r.description && 'description', r.transcript && 'transcript', r.caption && 'caption', (r.screenshots || []).length && 'screenshot', r.metrics && r.metrics.views != null && 'metrics', r.url && 'link'].filter(Boolean);
     box.append(el('div', { class: 'panel' }, el('b', { text: title }), el('div', { class: 'mut', text: [r.platform !== 'none' ? r.platform : '', r.observedAt ? 'observed ' + r.observedAt : 'no observation date', 'added ' + r.submittedAt.slice(0, 10)].filter(Boolean).join(' · ') }),
       el('div', {}, ev.map(x => el('span', { class: 'tag', text: x }))), el('div', { class: 'row' }, el('button', { text: 'Edit', onclick: () => { fillRef(r); scrollTo(0, 0); } }),
-      el('button', { class: 'danger', text: 'Delete', onclick: async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Click again to delete'; return; } for (const s of r.screenshots || []) await dbDel('files', s.id); await dbDel('refs', r.id); await load(); renderAll(); msg('Reference deleted.', 'ok'); } })))); });
+      el('button', { class: 'danger', text: 'Delete', onclick: async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Click again to delete'; return; } for (const s of r.screenshots || []) await dbDel('files', s.id); for (const z of S.briefs.filter(z => z.refId === r.id)) await dbDel('briefs', z.id); await dbDel('refs', r.id); await load(); renderAll(); msg('Reference deleted.', 'ok'); } })))); });
+}
+
+/* ---------- creative briefs (template-based; see studio-brief.js) ---------- */
+function developControls(r, b, x) {
+  const mode = el('select', { 'aria-label': 'Creative mode', style: 'width:auto' }, [['reference-led', 'Reference-led'], ['autonomous', 'Autonomous (ignore the reference structure)']].map(([v, t]) => el('option', { value: v, text: t })));
+  const have = S.briefs.filter(z => z.refId === r.id).length;
+  const btn = el('button', { class: 'main', text: have ? 'Develop concepts again' : 'Develop concepts', onclick: async () => {
+    const out = SB.generate(r, b, x, { mode: mode.value }); if (!out.briefs.length) return msg(out.reason, 'bad');
+    const keep = S.briefs.filter(z => z.refId === r.id && z.approved), fresh = out.briefs.filter(f => !keep.some(k => k.framework.id === f.framework.id));
+    for (const z of S.briefs.filter(z => z.refId === r.id && !z.approved)) await dbDel('briefs', z.id);
+    const now = new Date().toISOString(); for (const f of fresh) await dbPut('briefs', { ...f, id: uid('brief'), refId: r.id, brandId: b.id, approved: false, createdAt: now, updatedAt: now });
+    await load(); renderAll(); msg(`Wrote ${fresh.length} concept${fresh.length === 1 ? '' : 's'}${keep.length ? ` and kept ${keep.length} approved` : ''}. Review them below.`, 'ok'); show('briefs'); } });
+  return [mode, btn, ...(have ? [el('span', { class: 'tag', text: have + ' brief(s) saved' })] : [])];
+}
+function renderBriefs() {
+  const box = $('briefList'); box.innerHTML = '';
+  $('briefIntro').textContent = 'Template-based drafts built from your brand profile and reference. They are not AI-written and never invent facts: parts only you can know appear as [brackets]. Edit anything, then approve.';
+  if (!S.briefs.length) return box.append(el('div', { class: 'panel mut', text: 'No briefs yet. On the Opportunities page, press "Develop concepts" under a Create or Adapt result.' }));
+  const byRef = new Map(); S.briefs.forEach(z => { if (!byRef.has(z.refId)) byRef.set(z.refId, []); byRef.get(z.refId).push(z); });
+  for (const [refId, arr] of byRef) { const r = S.refs.find(x => x.id === refId);
+    box.append(el('h3', { text: 'From reference: ' + (r ? (r.topic || (r.description || r.caption || r.url || 'Untitled').slice(0, 60)) : '(reference deleted)') })); arr.forEach(z => box.append(briefCard(z))); }
+}
+function briefCard(z) {
+  const hook = el('input', { type: 'text', value: z.hook, 'aria-label': 'Hook', maxlength: 300 }), cta = el('input', { type: 'text', value: z.cta, 'aria-label': 'Call to action', maxlength: 300 }), status = el('span', { class: 'tag bstatus' });
+  const rows = z.scenes.map(sc => { const line = el('textarea', { 'aria-label': 'Line for ' + sc.title, style: 'min-height:50px' }); line.value = sc.line; const on = el('input', { type: 'text', value: sc.onScreen, 'aria-label': 'On-screen text for ' + sc.title, maxlength: 200 });
+    return { sc, line, on, tr: el('tr', {}, el('td', { text: sc.n }), el('td', { text: `${sc.start}–${sc.start + sc.dur}s` }), el('td', {}, el('b', { text: sc.title }), el('div', { class: 'mut', text: sc.footage + ' · ' + sc.shot })), el('td', {}, line), el('td', {}, on)) }; });
+  const edited = () => ({ ...z, hook: hook.value.trim(), cta: cta.value.trim(), scenes: z.scenes.map((sc, i) => ({ ...sc, line: rows[i].line.value.trim(), onScreen: rows[i].on.value.trim() })) });
+  const left = () => SB.countPlaceholders(edited()), refresh = () => { const n = left(); status.textContent = n ? `${n} [bracketed] part${n > 1 ? 's' : ''} left to fill in` : 'No gaps left'; };
+  [hook, cta, ...rows.flatMap(r => [r.line, r.on])].forEach(i => i.addEventListener('input', refresh)); refresh();
+  async function persist(approve) {
+    const u = edited(); u.unresolved = SB.countPlaceholders(u);
+    if (approve && u.unresolved) return msg(`Fill in the [bracketed] parts first (${u.unresolved} left).`, 'bad');
+    u.warnings = z.warnings.filter(w => !/bracketed/.test(w)); if (u.unresolved) u.warnings.unshift(`${u.unresolved} [bracketed] part${u.unresolved > 1 ? 's' : ''} need your own words or facts before this can be approved.`);
+    const changed = JSON.stringify([u.hook, u.cta, u.scenes.map(s => [s.line, s.onScreen])]) !== JSON.stringify([z.hook, z.cta, z.scenes.map(s => [s.line, s.onScreen])]);
+    u.approved = approve ? true : (changed ? false : z.approved); u.updatedAt = new Date().toISOString(); u.generatedBy = z.generatedBy;
+    await dbPut('briefs', u); await load(); renderBriefs(); msg(approve ? 'Approved for production.' : (changed && z.approved ? 'Saved. Editing withdrew the approval; approve it again when ready.' : 'Saved.'), 'ok');
+  }
+  const del = el('button', { class: 'danger', text: 'Delete', onclick: async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Click again to delete'; return; } await dbDel('briefs', z.id); await load(); renderAll(); msg('Brief deleted.', 'ok'); } });
+  return el('div', { class: 'panel brief', 'data-brief': z.id },
+    el('div', { class: 'row', style: 'margin:0' }, el('b', { text: z.title }), el('span', { class: 'tag', text: z.framework.name }), el('span', { class: 'tag', text: z.mode + ' mode' }), el('span', { class: 'tag', text: 'Template draft, not AI' }), z.approved ? el('span', { class: 'badge CREATE', text: 'Approved' }) : el('span', { class: 'badge NEED_MORE_INFORMATION', text: 'Not approved' })),
+    el('p', {}, el('b', { text: 'Angle: ' }), z.angle), el('p', { class: 'mut', text: `Objective: ${z.objective} · Audience: ${z.audience} · ${z.format.aspect}, about ${z.format.durationSec}s` }),
+    z.warnings.length ? el('ul', { class: 'plain' }, z.warnings.map(w => el('li', { text: '⚠ ' + w }))) : '',
+    el('label', { text: 'Opening hook' }), hook, el('table', {}, el('tr', {}, ['#', 'Time', 'Scene and footage', 'Line (voice-over)', 'On-screen text'].map(h => el('th', { text: h }))), rows.map(r => r.tr)),
+    el('label', { text: 'Call to action' }), cta,
+    el('details', {}, el('summary', { text: 'Why this suits the brand, captions, visuals and editing notes' }), el('b', { text: 'Why' }), el('ul', { class: 'plain' }, z.why.map(w => el('li', { text: w }))), el('b', { text: 'Caption ideas' }), el('ul', { class: 'plain' }, z.captions.map(w => el('li', { text: w }))),
+      el('b', { text: 'Visual requirements' }), el('ul', { class: 'plain' }, z.visuals.map(w => el('li', { text: w }))), el('b', { text: 'Footage to film' }), el('ul', { class: 'plain' }, z.footageNeeded.map(w => el('li', { text: w }))), el('b', { text: 'Editing instructions' }), el('ul', { class: 'plain' }, z.editing.map(w => el('li', { text: w })))),
+    el('div', { class: 'row' }, status, el('button', { text: 'Save edits', onclick: () => persist(false) }), el('button', { class: 'main', text: 'Approve for production', onclick: () => persist(true) }), del));
 }
 
 /* ---------- opportunity library ---------- */
@@ -193,7 +244,7 @@ function renderLibrary() {
       el('p', { text: x.why }), x.blockers.length ? el('ul', { class: 'plain' }, x.blockers.map(t => el('li', { text: '⛔ ' + t }))) : '', x.missing.length ? el('div', {}, el('b', { text: 'To get a real recommendation, add:' }), el('ul', { class: 'plain' }, x.missing.map(t => el('li', { text: t })))) : '',
       x.competitors.length ? el('p', { class: 'mut', text: 'Mentions a competitor: ' + x.competitors.join(', ') + '. Adapt rather than copy.' }) : '',
       el('details', {}, el('summary', { text: 'Show the scoring' }), el('table', {}, el('tr', {}, ['Criterion', 'Weight', 'Score', 'Points', 'Why'].map(h => el('th', { text: h }))), x.criteria.map(c => el('tr', {}, el('td', { text: c.label }), el('td', { text: c.weight * 100 + '%' }), el('td', {}, el('div', { class: 'bar' }, el('i', { style: 'width:' + c.score + '%' })), c.score), el('td', { text: c.points }), el('td', {}, el('ul', { class: 'plain' }, c.reasons.map(t => el('li', { text: t }))))))), el('p', { class: 'mut', text: x.note })),
-      el('div', { class: 'row' }, sel)));
+      el('div', { class: 'row' }, sel, ...(['CREATE', 'ADAPT'].includes(x.decision) ? developControls(r, b, x) : []))));
   }
 }
 
@@ -201,7 +252,7 @@ function renderLibrary() {
 const toDataUrl = blob => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(blob); });
 $('exportBtn').onclick = async () => {
   try { const files = []; for (const f of await dbAll('files')) files.push({ id: f.id, name: f.name, type: f.type, dataUrl: await toDataUrl(f.blob) });
-    const data = { app: 'editora-studio', version: 1, exportedAt: new Date().toISOString(), brands: S.brands, refs: S.refs, files, settings: { activeBrandId: S.activeId } };
+    const data = { app: 'editora-studio', version: 1, exportedAt: new Date().toISOString(), brands: S.brands, refs: S.refs, briefs: S.briefs, files, settings: { activeBrandId: S.activeId } };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), a = el('a', { href: url, download: 'editora-studio-backup-' + new Date().toISOString().slice(0, 10) + '.json' }); a.click(); URL.revokeObjectURL(url);
     msg(`Backup created: ${S.brands.length} brand(s), ${S.refs.length} reference(s), ${files.length} screenshot(s).`, 'ok'); } catch (e) { msg('Export failed: ' + e.message, 'bad'); }
 };
@@ -211,22 +262,23 @@ $('importFile').onchange = async e => {
     let d; try { d = JSON.parse(await f.text()); } catch (x) { throw new Error('That file is not valid JSON, so it cannot be an Editora backup.'); }
     if (!d || d.app !== 'editora-studio') throw new Error('This is not an Editora Studio backup file.'); if (d.version !== 1) throw new Error('Unsupported backup version ' + d.version + '.');
     const okRec = r => r && typeof r === 'object' && typeof r.id === 'string' && r.id;
+    if (d.briefs !== undefined && (!Array.isArray(d.briefs) || !d.briefs.every(z => okRec(z) && typeof z.refId === 'string' && Array.isArray(z.scenes) && typeof z.hook === 'string'))) throw new Error('The "briefs" section of the backup is damaged. Nothing was restored.');
     for (const k of ['brands', 'refs', 'files']) if (!Array.isArray(d[k]) || !d[k].every(okRec)) throw new Error(`The "${k}" section of the backup is damaged. Nothing was restored.`);
     if (!d.brands.every(b => typeof b.name === 'string' && typeof b.updatedAt === 'string') || !d.refs.every(r => typeof r.submittedAt === 'string')) throw new Error('A brand or reference in the backup is damaged. Nothing was restored.');
     if (!d.files.every(x => typeof x.dataUrl === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(x.dataUrl))) throw new Error('A screenshot in the backup is not a valid image. Nothing was restored.');
     for (const x of d.files) { const blob = await (await fetch(x.dataUrl)).blob(); await dbPut('files', { id: x.id, name: String(x.name || 'image'), type: blob.type, blob }); }
-    for (const b of d.brands) await dbPut('brands', b); for (const r of d.refs) await dbPut('refs', r);
+    for (const z of d.briefs || []) await dbPut('briefs', z); for (const b of d.brands) await dbPut('brands', b); for (const r of d.refs) await dbPut('refs', r);
     if (d.settings && typeof d.settings.activeBrandId === 'string') await dbPut('settings', { key: 'activeBrandId', value: d.settings.activeBrandId });
     await load(); renderAll(); msg(`Restored ${d.brands.length} brand(s), ${d.refs.length} reference(s), ${d.files.length} screenshot(s).`, 'ok');
   } catch (err) { msg(err.message, 'bad'); }
 };
 
-function renderAll() { renderBrands(); renderRefList(); renderLibrary(); }
+function renderAll() { renderBrands(); renderRefList(); renderLibrary(); renderBriefs(); }
 (async () => {
   buildBrandForm(); buildRefForm();
   try { await load(); } catch (e) { msg('Local storage is unavailable: ' + e.message, 'bad'); }
   renderAll(); fillBrand(activeBrand()); fillRef(null);
-  const start = location.hash.slice(1); show(['brand', 'inbox', 'library', 'backup'].includes(start) ? start : (S.brands.length ? 'library' : 'brand'));
+  const start = location.hash.slice(1); show(['brand', 'inbox', 'library', 'briefs', 'backup'].includes(start) ? start : (S.brands.length ? 'library' : 'brand'));
 })();
 })();
 </script></body></html>

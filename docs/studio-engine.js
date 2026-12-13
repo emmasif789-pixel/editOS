@@ -168,5 +168,5 @@
       note: 'Rule-based fit score. It does not predict views, engagement, sales or virality.' };
   }
 
-  return { WEIGHTS, RULES, LABELS, tokenize, normalizeFormat, detectPlatform, validateReference, scoreReference };
+  return { WEIGHTS, RULES, LABELS, tokenize, normalizeFormat, detectPlatform, validateReference, scoreReference, restrictionConflicts, competitorsMentioned };
 });
