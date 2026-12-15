@@ -1,0 +1,35 @@
+import base64, sys
+from playwright.sync_api import sync_playwright
+logs=[]
+def grab(pg, path):
+    d=pg.evaluate("""async()=>{const r=await fetch(document.getElementById('dl').href);const b=new Uint8Array(await r.arrayBuffer());let s='';for(let i=0;i<b.length;i+=32768)s+=String.fromCharCode(...b.subarray(i,i+32768));return btoa(s)}""")
+    open(path,'wb').write(base64.b64decode(d))
+clips=lambda pg: pg.evaluate("EditoraEditor.state.clips.map(c=>c.start.toFixed(1)+'-'+c.end.toFixed(1))")
+with sync_playwright() as p:
+    b=p.chromium.launch(); ctx=b.new_context(viewport={'width':1400,'height':1000}); pg=ctx.new_page()
+    pg.on('pageerror', lambda e: logs.append("PAGEERROR "+str(e)[:200]))
+    pg.on('console', lambda m: logs.append("console.error "+m.text[:150]) if m.type=='error' else None)
+    URL='http://127.0.0.1:8080/editor.html'
+    pg.goto(URL); pg.evaluate("document.querySelectorAll('details').forEach(d=>d.open=true)")
+    pg.set_input_files('#clipInput','/tmp/t/C.webm'); pg.wait_for_selector('#clipList .row'); pg.wait_for_timeout(600)
+    pg.evaluate("(()=>{const e=document.querySelector('#clipList .row .cur');e.value=2;e.dispatchEvent(new Event('input',{bubbles:true}))})()"); pg.wait_for_timeout(500)
+    pg.locator('#clipList .row').first.locator('.split').click(); pg.wait_for_timeout(500)
+    print("after split:", clips(pg))
+    pg.locator('#clipList .row').first.locator('.split').click(); pg.wait_for_timeout(300)
+    print("split at an edge refused:", pg.inner_text('#msg')[:55])
+    l=pg.locator('#clipList .row').nth(1).locator('.st'); l.fill('4'); l.dispatch_event('change'); pg.wait_for_timeout(400)
+    print("after cutting out the middle:", clips(pg), pg.inner_text('#timeLbl'))
+    pg.select_option('#fade','0.5')
+    pg.fill('#txtText','HELLO'); pg.click('#txtAdd'); pg.set_input_files('#logoInput','/tmp/t/logo.png'); pg.wait_for_timeout(600)
+    pg.click('#exportBtn'); pg.wait_for_selector('#dl', timeout=60000); grab(pg,'/tmp/t/edit1.webm'); print("export 1:", pg.inner_text('#status'))
+    pg.wait_for_timeout(2500); print("autosave:", pg.inner_text('#saveInfo'))
+    pg.reload(); pg.wait_for_selector('#clipList .row', timeout=15000); pg.wait_for_timeout(1500)
+    print("after reload ->", pg.inner_text('#msg'))
+    print(" clips:", clips(pg), "| texts:", pg.evaluate("EditoraEditor.state.texts.length"), "| logo:", pg.inner_text('#logoInfo'), "| fade:", pg.input_value('#fade'))
+    print(" restored frame, centre pixel rgb:", pg.evaluate("(()=>{const c=document.getElementById('canvas');return Array.from(c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data).slice(0,3)})()"))
+    pg.evaluate("document.querySelectorAll('details').forEach(d=>d.open=true)")
+    pg.fill('#projName','Spring promo'); pg.click('#projSave'); pg.wait_for_timeout(800); print("named save:", pg.inner_text('#msg'))
+    pg.click('#projNew'); pg.wait_for_timeout(500); print("after New project, clips:", len(clips(pg)))
+    pg.locator('#projList .open').first.click(); pg.wait_for_timeout(2000); print("after Open:", pg.inner_text('#msg'), "| clips:", clips(pg))
+    pg.click('#exportBtn'); pg.wait_for_selector('#dl', timeout=60000); grab(pg,'/tmp/t/edit2.webm'); print("export 2 (from restored project):", pg.inner_text('#status'))
+    print("problems:", logs or "none"); b.close()

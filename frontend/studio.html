@@ -193,6 +193,15 @@ function developControls(r, b, x) {
     await load(); renderAll(); msg(`Wrote ${fresh.length} concept${fresh.length === 1 ? '' : 's'}${keep.length ? ` and kept ${keep.length} approved` : ''}. Review them below.`, 'ok'); show('briefs'); } });
   return [mode, btn, ...(have ? [el('span', { class: 'tag', text: have + ' brief(s) saved' })] : [])];
 }
+function sendToEditor(z, edited) {
+  if (!z.approved) return msg('Approve this brief first.', 'bad');
+  const cur = edited(), sig = b => JSON.stringify([b.hook, b.cta, b.scenes.map(s => [s.line, s.onScreen])]);
+  if (sig(cur) !== sig(z)) return msg('You have unsaved edits. Save them first (this withdraws the approval until you approve again).', 'bad');
+  const payload = { v: 1, sentAt: new Date().toISOString(), brief: { id: z.id, title: z.title, hook: z.hook, cta: z.cta, format: { aspect: z.format.aspect }, captions: z.captions, editing: z.editing,
+    scenes: z.scenes.map(s => ({ n: s.n, title: s.title, start: s.start, dur: s.dur, line: s.line, onScreen: s.onScreen, footage: s.footage, shot: s.shot })) } };
+  try { localStorage.setItem('editora.handoff', JSON.stringify(payload)); } catch (e) { return msg('Could not hand the brief to the editor: ' + e.message, 'bad'); }
+  location.href = 'editor.html#from-studio';
+}
 function renderBriefs() {
   const box = $('briefList'); box.innerHTML = '';
   $('briefIntro').textContent = 'Template-based drafts built from your brand profile and reference. They are not AI-written and never invent facts: parts only you can know appear as [brackets]. Edit anything, then approve.';
@@ -225,7 +234,7 @@ function briefCard(z) {
     el('label', { text: 'Call to action' }), cta,
     el('details', {}, el('summary', { text: 'Why this suits the brand, captions, visuals and editing notes' }), el('b', { text: 'Why' }), el('ul', { class: 'plain' }, z.why.map(w => el('li', { text: w }))), el('b', { text: 'Caption ideas' }), el('ul', { class: 'plain' }, z.captions.map(w => el('li', { text: w }))),
       el('b', { text: 'Visual requirements' }), el('ul', { class: 'plain' }, z.visuals.map(w => el('li', { text: w }))), el('b', { text: 'Footage to film' }), el('ul', { class: 'plain' }, z.footageNeeded.map(w => el('li', { text: w }))), el('b', { text: 'Editing instructions' }), el('ul', { class: 'plain' }, z.editing.map(w => el('li', { text: w })))),
-    el('div', { class: 'row' }, status, el('button', { text: 'Save edits', onclick: () => persist(false) }), el('button', { class: 'main', text: 'Approve for production', onclick: () => persist(true) }), del));
+    el('div', { class: 'row' }, status, el('button', { text: 'Save edits', onclick: () => persist(false) }), el('button', { class: 'main', text: 'Approve for production', onclick: () => persist(true) }), el('button', { text: 'Send to editor →', onclick: () => sendToEditor(z, edited) }), del));
 }
 
 /* ---------- opportunity library ---------- */

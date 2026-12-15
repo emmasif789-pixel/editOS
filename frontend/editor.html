@@ -47,6 +47,7 @@ canvas{display:block;margin:0 auto;max-width:100%;max-height:68vh;background:#00
 <header><a href="index.html">← Editora</a><a href="studio.html">Studio</a><h1>Editor</h1><span class="mut" id="support"></span></header>
 <main>
 <section id="left">
+  <details open id="planPanel" style="display:none"><summary>Scene plan (from Studio)</summary><div class="body" id="planBody"></div></details>
   <details open><summary>1. Clips</summary><div class="body">
     <label class="btn main" for="clipInput">+ Add video clips</label>
     <input type="file" id="clipInput" accept="video/*" multiple hidden>
@@ -124,8 +125,8 @@ canvas{display:block;margin:0 auto;max-width:100%;max-height:68vh;background:#00
 (() => {
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
-const S = { clips:[], texts:[], subs:[], logo:null, music:null, fmt:'9:16', fit:'fill', q:720, t:0, running:false, cancel:false, nextId:1, active:null, fade:0 };
-window.EditoraEditor = { state: S };
+const S = { clips:[], texts:[], subs:[], logo:null, music:null, fmt:'9:16', fit:'fill', q:720, t:0, running:false, cancel:false, nextId:1, active:null, fade:0, plan:null };
+window.EditoraEditor = { state: S, sceneWindows };
 let AC = null, bus = null, drawToken = 0;
 
 /* ---------- helpers ---------- */
@@ -185,9 +186,16 @@ function drawLogo(){
   const w = W*L.size/100, h = w*L.img.naturalHeight/L.img.naturalWidth, m = W*0.03;
   ctx.drawImage(L.img, L.corner.includes('r') ? W-m-w : m, L.corner.includes('b') ? H-m-h : m, w, h);
 }
+function sceneWindows(){   // where each planned scene really sits on the timeline, from the clips attached to it
+  const w = {}; let t = 0;
+  for(const c of S.clips){ const len = c.end - c.start; if(c.sceneIdx != null){ if(!w[c.sceneIdx]) w[c.sceneIdx] = [t, t + len]; else w[c.sceneIdx][1] = t + len; } t += len; }
+  return w;
+}
 function drawOverlays(T){
-  for(const t of S.texts) if(T >= t.start && T < t.end) drawText(t.text, t.pos, t.size, t.color);
-  const sub = S.subs.find(s => T >= s.start && T < s.end); if(sub) drawText(sub.text, 'sub', num($('subSize').value, 4.5), '#ffffff');
+  const W = S.plan ? sceneWindows() : {};
+  for(const t of S.texts){ let a = t.start, b = t.end; if(t.scene != null){ const win = W[t.scene]; if(!win) continue; a = win[0]; b = win[1]; } if(T >= a && T < b) drawText(t.text, t.pos, t.size, t.color); }
+  if(S.plan && S.plan.subtitles) S.plan.scenes.forEach((sc, i) => { const win = W[i]; if(win && T >= win[0] && T < win[1] && sc.line && !/\[[^\]]+\]/.test(sc.line)) drawText(sc.line, 'sub', num($('subSize').value, 4.5), '#ffffff'); });
+  const sub = S.subs.find(x => T >= x.start && T < x.end); if(sub) drawText(sub.text, 'sub', num($('subSize').value, 4.5), '#ffffff');
   drawLogo();
 }
 function drawFrame(v, T, alpha){
@@ -299,7 +307,7 @@ function renderClips(){
   if(!S.clips.length) box.innerHTML = '<p class="mut">No clips yet. Add one or more video files.</p>';
   S.clips.forEach((c, i) => {
     const d = document.createElement('div'); d.className = 'row';
-    d.innerHTML = `<b>${i+1}. ${esc(c.name)}</b> <span class="tag">${fmtT(c.duration)} total · using ${fmtT(c.end-c.start)}</span>
+    d.innerHTML = `<b>${i+1}. ${esc(c.name)}</b> <span class="tag">${fmtT(c.duration)} total · using ${fmtT(c.end-c.start)}${c.sceneIdx != null ? ' · scene ' + (c.sceneIdx + 1) : ''}</span>
       <label>Look at <span class="curlbl">${fmtT(c.cursor)}</span><input type="range" class="cur" min="0" max="${c.duration}" step="0.05" value="${c.cursor}"></label>
       <div class="grid2"><label>Start (s)<input type="number" class="st" min="0" step="0.1" value="${c.start.toFixed(2)}"></label>
       <label>End (s)<input type="number" class="en" min="0" step="0.1" value="${c.end.toFixed(2)}"></label></div>
@@ -324,13 +332,13 @@ function renderClips(){
   });
 }
 async function showClip(c){ if(S.running) return; setSize(); await seek(c.video, c.cursor); drawVideo(c.video); }
-function changed(){ renderClips(); renderAt(clamp(S.t, 0, total())); }
+function changed(){ renderClips(); renderPlan(); renderAt(clamp(S.t, 0, total())); }
 
 /* ---------- text, subtitles, logo, music ---------- */
 function renderTexts(){
   const box = $('txtList'); box.innerHTML = '';
   S.texts.forEach((t, i) => { const d = document.createElement('div'); d.className = 'row';
-    d.innerHTML = `<b>${esc(t.text)}</b> <span class="tag">${t.start}s–${t.end}s · ${t.pos}</span> <button class="rm" style="float:right">Remove</button>`;
+    d.innerHTML = `<b>${esc(t.text)}</b> <span class="tag">${t.scene != null ? 'scene ' + (t.scene + 1) : t.start + 's–' + t.end + 's'} · ${t.pos}</span> <button class="rm" style="float:right">Remove</button>`;
     d.querySelector('.rm').onclick = () => { S.texts.splice(i,1); renderTexts(); renderAt(S.t); }; box.appendChild(d); });
 }
 $('txtAdd').onclick = () => {
@@ -424,6 +432,65 @@ $('exportBtn').onclick = async () => {
 };
 $('cancelBtn').onclick = () => { S.cancel = true; };
 
+/* ---------- scene plan: an approved brief from the Studio drives the timeline ---------- */
+const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for(const [k, v] of Object.entries(props)){ if(k === 'class') e.className = v; else if(k === 'text') e.textContent = v; else if(k.startsWith('on')) e[k] = v; else if(v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => e.append(c instanceof Node ? c : document.createTextNode(c ?? ''))); return e; };
+function removeClip(c){ const i = S.clips.indexOf(c); if(i >= 0) S.clips.splice(i, 1); if(!S.clips.some(x => x.url === c.url)){ try{ c.gain.disconnect(); }catch(e){} URL.revokeObjectURL(c.url); } }
+function sortBound(){ const bound = S.clips.filter(c => c.sceneIdx != null).sort((a, b) => a.sceneIdx - b.sceneIdx); S.clips = [...bound, ...S.clips.filter(c => c.sceneIdx == null)]; }
+async function attachToScene(i, file){
+  const sc = S.plan.scenes[i];
+  try{
+    const c = await addClip(file); c.sceneIdx = i; c.start = 0; c.end = Math.min(sc.dur, c.duration);
+    for(const old of S.clips.filter(x => x !== c && x.sceneIdx === i)) removeClip(old);
+    sortBound(); changed();
+    showMsg(c.duration > sc.dur ? `Scene ${i + 1}: trimmed to the first ${sc.dur}s to fit the plan. Use Start/End on the clip to choose a different part.` : '', 'ok');
+  }catch(err){ showMsg(err.message, 'bad'); }
+}
+function renderPlan(){
+  const panel = $('planPanel'), body = $('planBody'); body.innerHTML = '';
+  if(!S.plan){ panel.style.display = 'none'; return; }
+  panel.style.display = ''; const P = S.plan, W = sceneWindows(), planned = P.scenes.reduce((a, x) => a + x.dur, 0), filled = P.scenes.filter((_, i) => W[i]).length;
+  body.append(h('p', {style: 'margin:0'}, h('b', {text: P.title})), h('p', {class: 'mut', text: `Planned ${planned}s · your edit is ${fmtT(total())} · ${filled} of ${P.scenes.length} scenes have footage. Scene text follows each scene's footage; scenes without footage show nothing.`}));
+  P.scenes.forEach((sc, i) => {
+    const mine = S.clips.filter(c => c.sceneIdx === i), len = mine.reduce((a, c) => a + (c.end - c.start), 0), input = h('input', {type: 'file', accept: 'video/*', id: 'scenefile' + i, hidden: true});
+    input.onchange = e => { const f = e.target.files[0]; e.target.value = ''; if(f) attachToScene(i, f); };
+    body.append(h('div', {class: 'row', 'data-scene': i}, h('b', {text: `${sc.n}. ${sc.title}`}), h('span', {class: 'tag', text: `planned ${sc.dur}s`}),
+      h('div', {class: 'mut', text: `Film: ${sc.footage}. Shot: ${sc.shot}.`}), sc.line ? h('div', {text: `Voice-over: ${sc.line}`}) : '', sc.onScreen ? h('div', {class: 'mut', text: `On-screen text: ${sc.onScreen}`}) : '',
+      h('div', {class: 'btns'}, h('label', {class: 'btn', for: 'scenefile' + i, text: mine.length ? 'Replace footage' : 'Add footage'}), input,
+        mine.length ? h('span', {class: 'tag', text: `✓ ${mine[0].name} · ${len.toFixed(1)}s${Math.abs(len - sc.dur) > 0.25 ? ` (plan: ${sc.dur}s)` : ''}`}) : h('span', {class: 'tag', text: 'no footage yet'}))));
+  });
+  const subs = h('input', {type: 'checkbox', id: 'planSubs'}); subs.checked = !!P.subtitles; subs.onchange = () => { P.subtitles = subs.checked; renderAt(S.t); };
+  body.append(h('label', {style: 'display:flex;gap:6px;align-items:center;color:var(--text)'}, subs, 'Show the voice-over lines as subtitles'));
+  if(P.captions.length) body.append(h('div', {class: 'row'}, h('b', {text: 'Caption ideas for posting'}), P.captions.map(t => h('div', {class: 'mut', text: t}))));
+  body.append(h('div', {class: 'btns'}, h('button', {text: 'Remove plan (keeps your clips)', onclick: () => { S.plan = null; S.texts = S.texts.filter(t => t.scene == null); S.clips.forEach(c => { c.sceneIdx = undefined; }); renderTexts(); changed(); showMsg('Plan removed. Your clips are still on the timeline.', 'ok'); }})));
+}
+function parseHandoff(raw){
+  const bad = error => ({ok: false, error}), str = (v, n) => typeof v === 'string' && v.length <= n;
+  if(raw.length > 200000) return bad('It is too large.');
+  let d; try{ d = JSON.parse(raw); }catch(e){ return bad('It is not valid data.'); }
+  if(!d || d.v !== 1 || !d.brief || typeof d.brief !== 'object') return bad('Unknown format.'); const b = d.brief;
+  if(typeof b.id !== 'string' || !str(b.title, 300) || !str(b.hook, 600) || !str(b.cta, 600)) return bad('Missing title, hook or call to action.');
+  if(!b.format || !['9:16', '16:9', '1:1'].includes(b.format.aspect)) return bad('Unsupported video shape.');
+  if(!Array.isArray(b.scenes) || b.scenes.length < 1 || b.scenes.length > 30) return bad('The scene list is missing or too long.');
+  for(const x of b.scenes) if(!x || !(Number.isFinite(x.dur) && x.dur >= 0.5 && x.dur <= 120) || !str(x.title, 100) || !str(x.line, 2000) || !str(x.onScreen, 2000) || !str(x.footage, 1000) || !str(x.shot, 1000)) return bad('A scene is damaged.');
+  for(const k of ['captions', 'editing']) if(!Array.isArray(b[k]) || b[k].length > 20 || !b[k].every(x => str(x, 1000))) return bad(`The ${k} list is damaged.`);
+  return {ok: true, brief: {id: b.id, title: b.title, hook: b.hook, cta: b.cta, format: {aspect: b.format.aspect}, captions: b.captions, editing: b.editing,
+    scenes: b.scenes.map((x, i) => ({n: i + 1, title: x.title, dur: x.dur, line: x.line, onScreen: x.onScreen, footage: x.footage, shot: x.shot}))}};
+}
+function applyPlan(br){
+  S.texts = S.texts.filter(t => t.scene == null); S.clips.forEach(c => { c.sceneIdx = undefined; });
+  S.plan = {briefId: br.id, title: br.title, hook: br.hook, cta: br.cta, scenes: br.scenes, captions: br.captions, editing: br.editing, subtitles: false};
+  br.scenes.forEach((sc, i) => { if(sc.onScreen) S.texts.push({text: sc.onScreen, scene: i, start: 0, end: 0, pos: i === 0 ? 'center' : 'bottom', size: i === 0 ? 7 : 6, color: '#ffffff'}); });
+  S.fmt = br.format.aspect; $('fmt').value = S.fmt; renderTexts(); renderPlan(); renderAt(0);
+}
+async function applyHandoffIfAny(){
+  if(location.hash !== '#from-studio') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  let raw = null; try{ raw = localStorage.getItem('editora.handoff'); localStorage.removeItem('editora.handoff'); }catch(e){}
+  if(!raw) return showMsg('No brief was waiting. In the Studio, approve a brief and press "Send to editor".', 'warn');
+  const r = parseHandoff(raw); if(!r.ok) return showMsg('The brief from the Studio could not be read: ' + r.error, 'bad');
+  applyPlan(r.brief); showMsg(`Loaded "${r.brief.title}": ${r.brief.scenes.length} scenes. Add your footage to each scene.`, 'ok');
+}
+
 /* ---------- projects: saved in this browser's IndexedDB (files stay on this computer) ---------- */
 const mediaKey = f => `${f.name}|${f.size}|${f.lastModified}`;
 let saveTimer = null, loading = false;
@@ -441,8 +508,8 @@ async function gcMedia(){ const keep = new Set((await dbAll('projects')).flatMap
 async function saveProject(id, name){
   const files = new Map(); S.clips.forEach(c => files.set(c.key, c.file)); if(S.logo) files.set(S.logo.key, S.logo.file); if(S.music) files.set(S.music.key, S.music.file);
   for(const [key, f] of files) if(!(await dbGet('media', key))) await dbPut('media', {key, name:f.name, blob:f});
-  const data = {fmt:S.fmt, fit:S.fit, q:S.q, fade:S.fade, subSize:num($('subSize').value, 4.5), texts:S.texts, subs:S.subs,
-    segs:S.clips.map(c => ({key:c.key, start:c.start, end:c.end, volume:c.volume})),
+  const data = {fmt:S.fmt, fit:S.fit, q:S.q, fade:S.fade, subSize:num($('subSize').value, 4.5), texts:S.texts, subs:S.subs, plan:S.plan,
+    segs:S.clips.map(c => ({key:c.key, start:c.start, end:c.end, volume:c.volume, scene:c.sceneIdx ?? null})),
     logo:S.logo ? {key:S.logo.key, corner:S.logo.corner, size:S.logo.size} : null, music:S.music ? {key:S.music.key, volume:S.music.volume} : null};
   await dbPut('projects', {id, name, updated:Date.now(), data, mediaKeys:[...files.keys()]});
 }
@@ -453,7 +520,7 @@ function scheduleSave(){
 }
 function clearAll(){
   const urls = new Set(); S.clips.forEach(c => { if(!urls.has(c.url)){ urls.add(c.url); try{ c.gain.disconnect(); }catch(e){} URL.revokeObjectURL(c.url); } });
-  S.clips = []; S.texts = []; S.subs = []; S.logo = null; if(S.music){ try{ S.music.gain.disconnect(); }catch(e){} S.music = null; }
+  S.clips = []; S.texts = []; S.subs = []; S.plan = null; S.logo = null; if(S.music){ try{ S.music.gain.disconnect(); }catch(e){} S.music = null; }
   $('subInfo').textContent = 'No subtitles imported.'; $('logoInfo').textContent = 'No logo.'; $('musicInfo').textContent = 'No audio.'; S.t = 0;
 }
 async function loadProject(data){
@@ -467,13 +534,13 @@ async function loadProject(data){
     const out = [], used = new Set();
     for(const sg of data.segs){ const base = bases.get(sg.key); if(!base) continue;
       const c = used.has(sg.key) ? Object.assign({}, base, {id:S.nextId++}) : (used.add(sg.key), base);
-      Object.assign(c, {start:clamp(sg.start, 0, base.duration), end:clamp(sg.end, 0.1, base.duration), volume:sg.volume, cursor:sg.start}); out.push(c); }
+      Object.assign(c, {start:clamp(sg.start, 0, base.duration), end:clamp(sg.end, 0.1, base.duration), volume:sg.volume, cursor:sg.start, sceneIdx:(sg.scene ?? undefined)}); out.push(c); }
     S.clips = out; S.fmt = data.fmt; S.fit = data.fit; S.q = data.q; S.fade = data.fade || 0;
     $('fmt').value = S.fmt; $('fit').value = S.fit; $('quality').value = String(S.q); $('fade').value = String(S.fade); $('subSize').value = data.subSize || 4.5;
-    S.texts = data.texts || []; S.subs = data.subs || []; if(S.subs.length) $('subInfo').textContent = `${S.subs.length} subtitles restored.`;
+    S.texts = data.texts || []; S.subs = data.subs || []; S.plan = data.plan || null; if(S.subs.length) $('subInfo').textContent = `${S.subs.length} subtitles restored.`;
     if(data.logo && files.has(data.logo.key)) await loadLogo(files.get(data.logo.key), data.logo.key, data.logo.corner, data.logo.size);
     if(data.music && files.has(data.music.key)) await loadMusic(files.get(data.music.key), data.music.key, data.music.volume);
-    renderClips(); renderTexts(); await renderAt(0);
+    renderClips(); renderTexts(); renderPlan(); await renderAt(0);
     return data.segs.filter(x => !bases.has(x.key)).length;
   } finally { loading = false; }
 }
@@ -495,11 +562,12 @@ async function initProjects(){
     const name = $('projName').value.trim(); if(!name) return showMsg('Give the project a name first.', 'bad'); if(!S.clips.length) return showMsg('Add a clip before saving.', 'bad');
     try{ await saveProject('p:' + name.toLowerCase(), name); showMsg(`Saved "${name}".`, 'ok'); refreshProjects(); }catch(e){ showMsg('Save failed: ' + e.message, 'bad'); }
   };
-  $('projNew').onclick = () => { clearAll(); $('projName').value = ''; renderClips(); renderTexts(); renderAt(0); showMsg(''); };
+  $('projNew').onclick = () => { clearAll(); $('projName').value = ''; renderClips(); renderTexts(); renderPlan(); renderAt(0); showMsg(''); };
   refreshProjects();
   try{ const a = await dbGet('projects', 'autosave');
     if(a && a.data.segs.length){ const miss = await loadProject(a.data); showMsg(miss ? `Restored your last session, but ${miss} clip(s) could not be found.` : 'Restored your last session.', miss ? 'warn' : 'ok'); }
   }catch(e){ /* storage unavailable: the editor still works, just without saving */ }
+  await applyHandoffIfAny();
 }
 
 $('support').textContent = (window.MediaRecorder && canvas.captureStream) ? '' : 'This browser cannot export video — use recent Chrome or Edge.';
